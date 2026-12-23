@@ -87,6 +87,27 @@ function radar(valores, nomes, maximo) {
         ${nomes.map((n, i) => { const [x, y] = pt(i, 89).split(","); return `<text x="${x}" y="${y}">${n}</text>`; }).join("")}</svg>`;
 }
 
-window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar };
+// Aba Regras, dividida em páginas
+function regras(el, mestre) {
+    const paginas = FR.REGRAS.filter(p => mestre || !p.mestre);
+    let atual = paginas[0].id;
+    const desenhar = () => {
+        const i = paginas.findIndex(p => p.id === atual), ant = paginas[i - 1], prox = paginas[i + 1];
+        el.innerHTML = `<div class="regras-paginas" role="tablist">${paginas.map(p => `<button type="button" role="tab" class="chip${p.id === atual ? " ativo" : ""}" data-pagina="${p.id}" aria-selected="${p.id === atual}">${p.nome}</button>`).join("")}</div>
+            <div class="regras" role="tabpanel">${paginas[i].html}</div>
+            <div class="regras-pe">${ant ? `<button type="button" class="neutro" data-pagina="${ant.id}">‹ ${ant.nome}</button>` : "<span></span>"}${prox ? `<button type="button" class="neutro" data-pagina="${prox.id}">${prox.nome} ›</button>` : ""}</div>`;
+    };
+    el.addEventListener("click", e => {
+        const b = e.target.closest("[data-pagina]");
+        if (!b) return;
+        atual = b.dataset.pagina;
+        desenhar();
+        const topo = el.getBoundingClientRect().top;
+        if (topo < 0) window.scrollBy(0, topo - 140);
+    });
+    desenhar();
+}
+
+window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar, regras };
 criarFundo();
 })();

@@ -74,7 +74,7 @@
 <button type="button" class="menu-item" data-aba="equipamentos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9a5 5 0 0 1 10 0v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/><path d="M9 14h6M10 9V6.5a2 2 0 0 1 4 0V9"/></svg><span class="menu-texto"><span class="menu-rotulo">Itens</span><span class="menu-desc">arma e inventário</span></span></button>
 <button type="button" class="menu-item" data-aba="historia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M8 4v13"/></svg><span class="menu-texto"><span class="menu-rotulo">História</span><span class="menu-desc">aparência e objetivos</span></span></button>
 <button type="button" class="menu-item" data-aba="regras"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/></svg><span class="menu-texto"><span class="menu-rotulo">Regras</span><span class="menu-desc">guia rápido</span></span></button>
-<button type="button" class="menu-item" data-aba="config"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/></svg><span class="menu-texto"><span class="menu-rotulo">Mesa</span><span class="menu-desc">conexão e arquivo</span></span></button>
+<button type="button" class="menu-item" data-aba="config"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/></svg><span class="menu-texto"><span class="menu-rotulo">Mesa</span><span class="menu-desc">jogo, conexão e arquivo</span></span><span class="menu-badge" id="badgeMesa"></span></button>
 </nav>
 
 <main class="conteudo" id="conteudo">
@@ -217,6 +217,8 @@
 <section class="aba" data-aba="regras" hidden><div class="box"><h2>Regras do sistema</h2><div id="regrasCorpo"></div></div></section>
 
 <section class="aba" data-aba="config" hidden>
+<div class="mesa-jogo" id="mesaJogo" hidden></div>
+<p class="mesa-espera" id="mesaEspera" hidden></p>
 <div class="grade-2">
 <div class="box">
 <h2>Mesa online</h2>
@@ -282,6 +284,8 @@
 
 <script src="fracture-regras.js?v=6"></script>
 <script src="fracture-ui.js?v=6"></script>
+<script src="fracture-combate.js?v=6"></script>
+<script src="fracture-mesa.js?v=6"></script>
 <script>
 let pronto = false;
 let saveTimeout = null;
@@ -592,6 +596,9 @@ function criarHabilidadeCard(dados) {
                 <div class="field duracao-extra"><label>Quantas rodadas</label><input class="hab-duracao-valor" value="${escapeHtml(dados.duracaoValor || "")}"></div>
                 <div class="field"><label>Gasto de energia</label><input class="hab-energia" inputmode="numeric" value="${escapeHtml(dados.energia || "")}"></div>
                 <div class="field"><label>Dano ou cura</label><input class="hab-dano" placeholder="ex.: 2d8+3" value="${escapeHtml(dados.dano || "")}"></div>
+                <div class="field"><label>O número é</label><select class="hab-efeito">${[["", "Automático"], ["dano", "Dano"], ["cura", "Cura"], ["efeito", "Só efeito"]].map(([v, n]) => `<option value="${v}"${(dados.efeito || "") === v ? " selected" : ""}>${n}</option>`).join("")}</select></div>
+                <div class="field"><label>Alvos</label><select class="hab-alvos"><option value="">Um alvo</option><option${dados.alvos === FRCombate.VARIOS ? " selected" : ""}>${FRCombate.VARIOS}</option></select></div>
+                <div class="field"><label>Condição que causa</label><select class="hab-cond"><option value="">Nenhuma</option>${FR.CONDICOES.map(c => `<option value="${c.id}"${dados.cond === c.id ? " selected" : ""}>${c.nome}</option>`).join("")}</select></div>
             </div>
             <div class="ngc-container"></div>
         </div>`;
@@ -623,15 +630,16 @@ function coletarHabilidades() {
         return {
             nome: v(".hab-nome"), descricao: v(".hab-descricao"), execucao: v(".hab-execucao"), alcance: v(".hab-alcance"),
             duracao: v(".hab-duracao"), duracaoValor: v(".hab-duracao-valor"), energia: v(".hab-energia"), dano: v(".hab-dano"),
+            efeito: v(".hab-efeito"), alvos: v(".hab-alvos"), cond: v(".hab-cond"),
             ngc: card.querySelector(".ngc-secao") ? { descricao: v(".ngc-descricao"), energia: v(".ngc-energia"), dano: v(".ngc-dano") } : null
         };
     });
 }
 
-/* ---------- Foto do personagem + recorte quadrado ---------- */
+/* ---------- Foto do personagem + recorte em pé, como carta (5:7) ---------- */
 
-const CROP_SIZE = 280;
-const FOTO_SAIDA = 400;
+const CROP_L = 250, CROP_A = 350;
+const FOTO_L = 400, FOTO_A = 560;
 const cropState = { w: 0, h: 0, base: 1, zoom: 1, x: 0, y: 0 };
 let fotoDados = "";
 let arrastando = null;
@@ -657,8 +665,8 @@ function mostrarFoto() {
 function aplicarCrop() {
     const img = document.getElementById("cropImg");
     const s = cropState.base * cropState.zoom;
-    const minX = CROP_SIZE - cropState.w * s;
-    const minY = CROP_SIZE - cropState.h * s;
+    const minX = CROP_L - cropState.w * s;
+    const minY = CROP_A - cropState.h * s;
     cropState.x = Math.min(0, Math.max(minX, cropState.x));
     cropState.y = Math.min(0, Math.max(minY, cropState.y));
     img.style.width = (cropState.w * s) + "px";
@@ -672,11 +680,11 @@ function abrirCrop(dataUrl) {
     img.onload = () => {
         cropState.w = img.naturalWidth;
         cropState.h = img.naturalHeight;
-        cropState.base = CROP_SIZE / Math.min(cropState.w, cropState.h);
+        cropState.base = Math.max(CROP_L / cropState.w, CROP_A / cropState.h);
         cropState.zoom = 1;
         document.getElementById("cropZoom").value = 1;
-        cropState.x = (CROP_SIZE - cropState.w * cropState.base) / 2;
-        cropState.y = (CROP_SIZE - cropState.h * cropState.base) / 2;
+        cropState.x = (CROP_L - cropState.w * cropState.base) / 2;
+        cropState.y = (CROP_A - cropState.h * cropState.base) / 2;
         aplicarCrop();
     };
     img.removeAttribute("src");
@@ -693,10 +701,10 @@ function confirmarCrop() {
     const img = document.getElementById("cropImg");
     const s = cropState.base * cropState.zoom;
     const canvas = document.createElement("canvas");
-    canvas.width = FOTO_SAIDA;
-    canvas.height = FOTO_SAIDA;
+    canvas.width = FOTO_L;
+    canvas.height = FOTO_A;
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(img, -cropState.x / s, -cropState.y / s, CROP_SIZE / s, CROP_SIZE / s, 0, 0, FOTO_SAIDA, FOTO_SAIDA);
+    ctx.drawImage(img, -cropState.x / s, -cropState.y / s, CROP_L / s, CROP_A / s, 0, 0, FOTO_L, FOTO_A);
     fotoDados = canvas.toDataURL("image/jpeg", 0.85);
     mostrarFoto();
     fecharCrop();
@@ -867,6 +875,7 @@ function abrirAba(nome, opts) {
         b.setAttribute("aria-current", ativo ? "page" : "false");
     });
     try { if (!opts.semHash) history.replaceState(null, "", "#" + nome); } catch (err) { /* sem problema */ }
+    if (nome === "config" && jogo.vista) mesaTela.redesenhar(); // a ficha pode ter mudado
     if (!opts.semRolar && window.scrollTo) window.scrollTo({ top: 0 });
 }
 
@@ -1139,7 +1148,7 @@ function gerarIdJogador() {
 function decidirMestre(d, tsAplicado) {
     const base = Math.max(Number(tsAplicado) || 0, Number(d.aplicouMestreTs) || 0);
     const ts = Number(d.mestreTs) || 0;
-    if (ts > base) return { aplicar: true, vida: d.mestreVida, energia: d.mestreEnergia, ts };
+    if (ts > base) return { aplicar: true, vida: d.mestreVida, energia: d.mestreEnergia, impeto: d.mestreImpeto, ts };
     return { aplicar: false, ts: base };
 }
 
@@ -1155,10 +1164,12 @@ function nuvemReceber(snap) {
 
     if (dec.vida !== undefined && dec.vida !== null) document.getElementById("vidaAtual").value = dec.vida;
     if (dec.energia !== undefined && dec.energia !== null) document.getElementById("energiaAtual").value = dec.energia;
+    if (dec.impeto !== undefined && dec.impeto !== null) $("impetoGasto").value = dec.impeto;
     updateAll();
     agendarSalvamento();
     nuvemStatus("O mestre atualizou sua vida e energia.");
-    FRUI.avisar("O mestre atualizou sua vida e energia.");
+    // no combate a própria mesa já mostra o que mudou
+    if (!jogo.vista || jogo.vista.fase === "livre") FRUI.avisar("O mestre atualizou sua vida e energia.");
 }
 
 function nuvemAgendarEnvio() {
@@ -1189,7 +1200,7 @@ async function nuvemEnviar() {
 async function nuvemEnviarRolagens() {
     if (!nuvemCfg.mesa || !nuvem.db) return;
     try {
-        await nuvem.fs.setDoc(nuvemRef(), { rolagens: JSON.stringify(historico.slice(0, 8)), rolagensTs: Date.now() }, { merge: true });
+        await nuvem.fs.setDoc(nuvemRef(), { rolagens: JSON.stringify(historico.filter(h => !h.mesa).slice(0, 8)), rolagensTs: Date.now() }, { merge: true });
     } catch (err) {
         console.error("Erro ao enviar rolagem:", err);
     }
@@ -1206,6 +1217,7 @@ async function nuvemConectar(codigo) {
         await nuvemIniciarSdk();
         if (nuvemUnsub) { nuvemUnsub(); nuvemUnsub = null; }
         if (nuvemUnsubRanq) { nuvemUnsubRanq(); nuvemUnsubRanq = null; }
+        jogoParar();
         if (!nuvemCfg.id) nuvemCfg.id = gerarIdJogador();
         nuvemCfg.mesa = codigo;
         await nuvemSalvarCfg();
@@ -1218,7 +1230,9 @@ async function nuvemConectar(codigo) {
         nuvemUnsubRanq = nuvem.fs.onSnapshot(nuvem.fs.doc(nuvem.db, "mesas", codigo, "fichas", RANQ_DOC), nuvemReceberRanqueador, err => {
             console.error("Erro no Ranqueador:", err);
         });
+        jogoComecar(codigo);
         await nuvemEnviar();
+        return true;
     } catch (err) {
         console.error("Erro ao conectar:", err);
         nuvemCfg.mesa = "";
@@ -1233,11 +1247,86 @@ async function nuvemDesconectar() {
     definirRanqueador({ liberado: false }, { modo: "vivo" });
     salvarCacheRanq();
     clearTimeout(nuvemTimer);
+    if (nuvem.db && nuvemCfg.mesa) nuvem.fs.setDoc(nuvemRef(), { presenca: 0 }, { merge: true }).catch(() => {});
+    jogoParar();
     nuvemCfg.mesa = "";
     await nuvemSalvarCfg();
     document.getElementById("mesaCodigo").disabled = false;
     atualizarUiMesa();
     nuvemStatus("Desconectado. Sua ficha continua salva neste navegador.");
+}
+
+/* ---------- Mesa de jogo: o painel do mestre publica, a ficha mostra e manda pedidos ---------- */
+
+const JOGO_DOC = "mestre-combate", JOGO_FOTOS_DOC = "mestre-cartas";
+const PRESENCA_MS = 60000;
+const jogo = { vista: null, fotos: {}, unsub: [], timer: null, pedido: "", painelTs: 0, painelVisto: 0 };
+
+const mesaTela = FRMesa.criar($("mesaJogo"), {
+    mestre: false,
+    meu: () => { const k = jogo.vista && jogo.vista.cartas.find(c => c.dono === nuvemCfg.id); return k ? k.id : ""; },
+    estado: () => coletarEstado(),
+    foto: id => id === ((jogo.vista && jogo.vista.cartas.find(c => c.dono === nuvemCfg.id)) || {}).id && fotoDados ? fotoDados : jogo.fotos[id] || "",
+    pedir: p => {
+        jogo.pedido = gerarIdJogador();
+        nuvem.fs.setDoc(nuvemRef(), { pedido: JSON.stringify(Object.assign({}, p, { id: jogo.pedido, cid: jogo.vista.cid })) }, { merge: true }).catch(err => {
+            console.error("Erro ao enviar a ação:", err);
+            mesaTela.resposta("Não foi possível enviar: " + nuvemErro(err));
+        });
+    }
+});
+
+function jogoReceber(snap) {
+    const d = snap.exists() ? snap.data() : null;
+    let nova = null, respostas = {};
+    try { nova = d && d.estado ? JSON.parse(d.estado) : null; respostas = d && d.respostas ? JSON.parse(d.respostas) : {}; } catch (err) { nova = null; }
+    if (d && d.vivo !== jogo.painelTs) {
+        jogo.painelVisto = jogo.painelTs || Math.abs(Date.now() - num0(d.vivo)) < PRESENCA_MS * 2.5 ? Date.now() : 0;
+        jogo.painelTs = d.vivo;
+        if (!d.vivo) jogo.painelVisto = 0;
+    }
+    jogo.vista = nova;
+    const novas = mesaTela.atualizar(nova);
+    const r = respostas[nuvemCfg.id];
+    if (r && jogo.pedido && r.id === jogo.pedido) { jogo.pedido = ""; mesaTela.resposta(r.erro || ""); }
+    // as minhas jogadas também ficam no histórico da ficha
+    const eu = nova && nova.cartas.find(c => c.dono === nuvemCfg.id);
+    novas.filter(e => eu && e.de === eu.id && e.total !== undefined).forEach(e => {
+        const teste = e.d20 !== undefined;
+        historico.unshift({ mesa: true, ts: Date.now(), titulo: e.titulo, total: e.total, critico: e.critico, desastre: e.desastre, detalhe: teste ? `d20 [${e.dados.join(", ")}] ${FR.sinal(e.bonus)}` : e.detalhe, grau: !teste || e.sucesso === null ? null : e.sucesso ? "Sucesso" : "Falha", corGrau: e.sucesso ? "sucesso" : "falha" });
+    });
+    if (novas.length) { historico = historico.slice(0, 30); renderizarHistorico(); armazenamento.set(HIST_KEY, JSON.stringify(historico)).catch(() => {}); }
+    jogoMostrar();
+}
+function num0(v) { return Number(v) || 0; }
+
+function jogoMostrar() {
+    const ligado = !!nuvemCfg.mesa, painelAberto = Date.now() - jogo.painelVisto < PRESENCA_MS * 2.5;
+    $("mesaJogo").hidden = !ligado || !jogo.vista;
+    $("mesaEspera").hidden = !ligado || (!!jogo.vista && painelAberto);
+    $("mesaEspera").innerText = jogo.vista ? "O painel do mestre parece fechado. A mesa volta a andar quando ele abrir." : "Conectado. A mesa aparece aqui quando o mestre abrir o painel.";
+    $("badgeMesa").innerText = ligado && jogo.vista && jogo.vista.fase !== "livre" ? "!" : "";
+}
+
+function jogoComecar(codigo) {
+    const ouvir = (id, fn) => jogo.unsub.push(nuvem.fs.onSnapshot(nuvem.fs.doc(nuvem.db, "mesas", codigo, "fichas", id), fn, err => console.error("Erro na mesa de jogo:", err)));
+    ouvir(JOGO_DOC, jogoReceber);
+    ouvir(JOGO_FOTOS_DOC, snap => {
+        try { jogo.fotos = snap.exists() ? JSON.parse(snap.data().fotos) || {} : {}; } catch (err) { jogo.fotos = {}; }
+        if (jogo.vista) mesaTela.redesenhar();
+    });
+    const vivo = () => { nuvem.fs.setDoc(nuvemRef(), { presenca: Date.now() }, { merge: true }).catch(() => {}); jogoMostrar(); };
+    vivo();
+    jogo.timer = setInterval(vivo, PRESENCA_MS);
+}
+function jogoParar() {
+    jogo.unsub.forEach(f => f());
+    clearInterval(jogo.timer);
+    Object.assign(jogo, { vista: null, fotos: {}, unsub: [], timer: null, pedido: "", painelTs: 0, painelVisto: 0 });
+    mesaTela.atualizar(null);
+    document.body.classList.remove("mesa-cheia");
+    $("mesaJogo").hidden = $("mesaEspera").hidden = true;
+    $("badgeMesa").innerText = "";
 }
 
 async function iniciarNuvem() {
@@ -1252,14 +1341,14 @@ async function iniciarNuvem() {
     if (nuvemCfg.mesa) nuvemConectar(nuvemCfg.mesa);
 }
 
-document.getElementById("btnMesaConectar").addEventListener("click", () => nuvemConectar(document.getElementById("mesaCodigo").value));
+document.getElementById("btnMesaConectar").addEventListener("click", () => nuvemConectar(document.getElementById("mesaCodigo").value).then(ok => { if (ok) window.scrollTo({ top: 0 }); }));
 document.getElementById("mesaCodigo").addEventListener("keydown", e => { if (e.key === "Enter") nuvemConectar(e.target.value); });
 document.getElementById("btnMesaSair").addEventListener("click", nuvemDesconectar);
 
 /* ---------- Eventos ---------- */
 
 montarAtributos();
-$("regrasCorpo").innerHTML = FR.REGRAS_HTML;
+FRUI.regras($("regrasCorpo"), false);
 $("listaDts").innerHTML = FR.DIFICULDADES.map(d => `<option value="${d.dt}">${d.nome}</option>`).join("");
 $("dadosRapidos").innerHTML = [4, 6, 8, 10, 12, 20, 100].map(l => `<button type="button" data-dado="${l}">d${l}</button>`).join("");
 
@@ -1374,12 +1463,12 @@ cropArea.addEventListener("pointermove", e => {
 document.getElementById("cropZoom").addEventListener("input", e => {
     const novoZoom = parseFloat(e.target.value);
     const sAntigo = cropState.base * cropState.zoom;
-    const cx = (CROP_SIZE / 2 - cropState.x) / sAntigo;
-    const cy = (CROP_SIZE / 2 - cropState.y) / sAntigo;
+    const cx = (CROP_L / 2 - cropState.x) / sAntigo;
+    const cy = (CROP_A / 2 - cropState.y) / sAntigo;
     cropState.zoom = novoZoom;
     const sNovo = cropState.base * novoZoom;
-    cropState.x = CROP_SIZE / 2 - cx * sNovo;
-    cropState.y = CROP_SIZE / 2 - cy * sNovo;
+    cropState.x = CROP_L / 2 - cx * sNovo;
+    cropState.y = CROP_A / 2 - cy * sNovo;
     aplicarCrop();
 });
 document.getElementById("cropConfirmar").addEventListener("click", confirmarCrop);

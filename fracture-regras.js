@@ -77,6 +77,9 @@ const CONDICOES = [
     { id: "furioso", nome: "Furioso", atq: 1, def: -2, dano: 1.25, bom: true, efeito: "+1 no ataque, +25% de dano, −2 na defesa." }
 ];
 
+// Teste de perícia contra alguém: a perícia que o alvo usa para resistir. As que não estão aqui resistem com a mesma perícia.
+const RESISTE = { enganacao: "pressentimento", persuasao: "controle", furtividade: "percepcao", criminalidade: "percepcao", investigacao: "enganacao", luta: "reflexo", pontaria: "reflexo", magia: "controle" };
+
 const DIFICULDADES = [
     { nome: "Fácil", dt: 8 }, { nome: "Média", dt: 12 }, { nome: "Difícil", dt: 16 }, { nome: "Muito difícil", dt: 20 }, { nome: "Heroica", dt: 25 }
 ];
@@ -258,47 +261,103 @@ function migrarEstado(est) {
     return mudancas;
 }
 
-const REGRAS_HTML = `
-<div class="regras">
+// Páginas da aba Regras. mestre: true aparece só no painel.
+const tabela = (cab, linhas) => `<table><thead><tr>${cab.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+const REGRAS = [
+{ id: "basico", nome: "O básico", html: `
 <section><h3>O teste</h3>
 <p class="regra-formula">d20 + bônus do atributo + treino da perícia</p>
 <p>O bônus sobe <b>+1 a cada 2 pontos</b> até o atributo 10 e <b>+1 a cada 4</b> depois disso. A ficha já faz essa conta. Treinado soma +2, Especializado +4 e Mestre +6.</p>
-<table><thead><tr><th>Dificuldade</th><th>Número</th></tr></thead><tbody>${DIFICULDADES.map(d => `<tr><td>${d.nome}</td><td>${d.dt}</td></tr>`).join("")}</tbody></table>
+${tabela(["Dificuldade", "Número"], DIFICULDADES.map(d => [d.nome, d.dt]))}
 <p><b>20 no dado</b> sempre passa e <b>1 no dado</b> sempre falha. Com vantagem, role dois d20 e fique com o maior. Com desvantagem, fique com o menor.</p></section>
 <section><h3>Atributos</h3>
-<table><thead><tr><th>Atributo</th><th>Para que serve</th></tr></thead><tbody>${ATRIBUTOS.map(a => `<tr><td>${NOMES_ATRIBUTOS[a]}</td><td>${USO_ATRIBUTOS[a]}</td></tr>`).join("")}</tbody></table>
-<p>São 12 pontos no level 1 e +3 por level. Nenhum atributo passa de <b>6 + level</b>. Perícias: 5 pontos no level 1 e +1 a cada 2 levels.</p></section>
-<section><h3>Combate</h3>
-<ul><li><b>Turno:</b> uma ação padrão e um movimento. Uma ação completa gasta os dois.</li>
-<li><b>Ataque:</b> d20 + Luta, Pontaria ou Magia contra a <b>defesa</b> do alvo. Igualou, acertou.</li>
-<li><b>Defesa:</b> 10 + bônus de Agilidade + Reflexo. É um número fixo, ninguém rola para defender.</li>
-<li><b>Dano:</b> dado da arma + metade de (atributo + level). O atributo é Físico, ou Vontade se a arma for mágica.</li>
-<li><b>Crítico:</b> 20 no dado acerta sempre e causa 50% a mais de dano.</li>
-<li><b>Habilidade contra o alvo:</b> ele testa contra a sua DT, que é 10 + o seu ataque sem contar a arma.</li></ul></section>
-<section><h3>Reações</h3>
-<p>Uma por rodada.</p>
-<ul><li><b>Bloquear:</b> d20 + Resistência contra o total do ataque. Passou, leva metade do dano.</li>
-<li><b>Proteger:</b> se estiver ao lado de um aliado, leva o golpe no lugar dele.</li>
-<li><b>Contra-atacar:</b> se o inimigo errar por 5 ou mais, faça um ataque básico nele.</li></ul></section>
+${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a], USO_ATRIBUTOS[a]]))}
+<p>São 12 pontos no level 1 e +3 por level. Nenhum atributo passa de <b>6 + level</b>.</p></section>
 <section><h3>Vida, energia e ímpeto</h3>
 <ul><li><b>Vida:</b> 20 + Constituição × 3 + level × 2.</li><li><b>Energia:</b> 20 + Vontade × 3 + Mental × 2.</li>
 <li><b>Ímpeto:</b> 1 + 1 a cada 4 de Presença, no máximo 6. Gaste 1 para rolar de novo um teste seu e ficar com o melhor. Volta no descanso longo.</li>
-<li><b>Descanso curto:</b> recupera 1/3 da vida e da energia. <b>Descanso longo:</b> recupera tudo.</li></ul></section>
-<section><h3>Armas</h3>
-<table><thead><tr><th>Classe</th><th>Dano</th><th>Acerto</th></tr></thead><tbody>
-<tr><td>Leve</td><td>1d6</td><td>+1</td></tr><tr><td>Média</td><td>1d8</td><td>0</td></tr><tr><td>Pesada</td><td>1d12</td><td>−1</td></tr></tbody></table>
-<h3>Custo de habilidades</h3>
-<table><thead><tr><th>Força</th><th>Energia</th><th>Referência</th></tr></thead><tbody>
-<tr><td>Leve</td><td>10% da máxima</td><td>dano da arma +35%, ou uma condição por 1 rodada</td></tr>
-<tr><td>Média</td><td>20%</td><td>+70%, ou dano normal em área</td></tr>
-<tr><td>Pesada</td><td>35%</td><td>+130%, ou área com condição</td></tr></tbody></table></section>
+<li><b>Descanso curto:</b> recupera 1/3 da vida e da energia. <b>Descanso longo:</b> recupera tudo.</li></ul></section>` },
+{ id: "mesa", nome: "A mesa de cartas", html: `
+<section><h3>Como a mesa funciona</h3>
+<p>Quando você conecta com o código, a mesa aparece na aba <b>Mesa</b>. Jogadores ficam à esquerda, NPCs e inimigos à direita, e cada um é uma carta com foto, nome e vida.</p>
+<ul><li>De você e dos aliados dá para ver os números. Dos inimigos, só a <b>barra de vida</b>.</li>
+<li>Quem resolve tudo é o painel do mestre, então ele precisa estar aberto.</li>
+<li>Fora do combate, clique em alguém para testar uma perícia ou usar uma habilidade que ajuda. Para atacar, só depois da iniciativa.</li></ul></section>
+<section><h3>Do começo ao fim</h3>
+<ol><li><b>Iniciativa:</b> o mestre chama e aparece um dado na sua tela. Gire: d20 + Agilidade + Reflexo. Os inimigos giram sozinhos e a ordem se monta do maior para o menor.</li>
+<li><b>Mão de cartas:</b> 3 habilidades suas são sorteadas e você escolhe a quarta entre as que sobraram. Neste combate valem só essas 4, mais o ataque básico e as perícias. Tenha pelo menos <b>4 habilidades</b> na ficha.</li>
+<li><b>Turnos:</b> a carta de quem está na vez brilha. Na sua vez, clique em um inimigo ou aliado, escolha a ação e pronto: o dado rola e dano, cura, energia e condições já são aplicados.</li>
+<li><b>Fim do turno:</b> clique em <b>Encerrar meu turno</b>. O combate termina quando o mestre encerrar.</li></ol></section>
+<section><h3>O que dá para fazer com um alvo</h3>
+<ul><li><b>Atacar:</b> ataque básico com a sua arma contra a defesa do alvo.</li>
+<li><b>Habilidade:</b> uma carta da sua mão. As de vários alvos deixam marcar quem mais entra.</li>
+<li><b>Perícia:</b> contra um inimigo, ele resiste. Com um aliado, o teste sai aberto e o mestre diz o que acontece.</li>
+<li>Vantagem, desvantagem e bônus ficam embaixo da escolha. Use quando o mestre mandar.</li></ul></section>
+<section><h3>Botões que aparecem na hora</h3>
+<ul><li><b>Bloquear:</b> quando um golpe acerta você.</li><li><b>Contra-atacar:</b> quando erram você por 5 ou mais.</li><li><b>Usar ímpeto:</b> quando o seu teste falha.</li></ul>
+<p>Eles valem até o turno passar.</p></section>` },
+{ id: "combate", nome: "Combate", html: `
+<section><h3>O turno</h3>
+<ul><li><b>Cada turno:</b> uma ação padrão e um movimento. Uma ação completa gasta os dois.</li>
+<li>Ataque básico, teste de perícia e a maioria das habilidades gastam a <b>ação padrão</b>.</li>
+<li>Habilidade <b>livre</b> não gasta nada, e a de <b>reação</b> pode ser usada fora da sua vez.</li>
+<li>Com vida 0, a pessoa cai e a vez dela é pulada até alguém curar.</li></ul></section>
+<section><h3>Ataque e dano</h3>
+<ul><li><b>Ataque:</b> d20 + Luta, Pontaria ou Magia contra a <b>defesa</b> do alvo. Igualou, acertou.</li>
+<li><b>Defesa:</b> 10 + bônus de Agilidade + Reflexo. É um número fixo, ninguém rola para defender.</li>
+<li><b>Dano:</b> dado da arma + metade de (atributo + level). O atributo é Físico, ou Vontade se a arma for mágica.</li>
+<li><b>Crítico:</b> 20 no dado acerta sempre e causa 50% a mais de dano.</li></ul>
+<h3>Armas</h3>${tabela(["Classe", "Dano", "Acerto"], [["Leve", "1d6", "+1"], ["Média", "1d8", "0"], ["Pesada", "1d12", "−1"]])}</section>
+<section><h3>Reações</h3>
+<p>Uma por rodada. Volta no começo do seu turno.</p>
+<ul><li><b>Bloquear:</b> d20 + Resistência contra o total do ataque. Passou, leva metade do dano.</li>
+<li><b>Contra-atacar:</b> se o inimigo errar por 5 ou mais, faça um ataque básico nele.</li>
+<li><b>Proteger:</b> se estiver ao lado de um aliado, leva o golpe no lugar dele. Avise o mestre, que passa o dano para você.</li></ul></section>` },
+{ id: "habilidades", nome: "Habilidades", html: `
+<section><h3>Usar uma habilidade</h3>
+<ul><li><b>De dano:</b> d20 + o seu ataque sem contar a arma, contra a defesa do alvo. Acertou, rola o dano dela.</li>
+<li><b>De cura:</b> não precisa acertar. Rola e recupera a vida.</li>
+<li><b>Só efeito:</b> em aliado funciona sempre. Contra um inimigo, precisa acertar como a de dano.</li>
+<li>A <b>energia</b> sai na hora de usar, acertando ou não.</li>
+<li><b>DT:</b> se o mestre pedir para o alvo resistir a algo, ele testa contra a sua DT, que é 10 + o seu ataque sem contar a arma.</li></ul></section>
+<section><h3>Montar uma habilidade</h3>
+<p>Na aba <b>Poderes</b>, abra a habilidade e preencha. A mesa usa estes campos:</p>
+<ul><li><b>Dano ou cura:</b> os dados, como 2d8+3, e se o número é dano ou cura. No automático, a ficha descobre pelo texto.</li>
+<li><b>Alvos:</b> um só ou vários de uma vez.</li>
+<li><b>Condição que causa:</b> entra sozinha no alvo quando acerta.</li>
+<li><b>Duração:</b> quantas rodadas a condição fica. "Cena" dura até alguém tirar.</li>
+<li><b>Execução:</b> padrão, movimento, completa, livre ou reação.</li></ul></section>
+<section><h3>Quanto custa</h3>
+${tabela(["Força", "Energia", "Referência"], [["Leve", "10% da máxima", "dano da arma +35%, ou uma condição por 1 rodada"], ["Média", "20%", "+70%, ou dano normal em vários alvos"], ["Pesada", "35%", "+130%, ou vários alvos com condição"]])}</section>` },
+{ id: "pericias", nome: "Perícias", html: `
+<section><h3>Treino</h3><p>São 5 pontos no level 1 e +1 a cada 2 levels. Cada ponto sobe um degrau: Treinado (+2), Especializado (+4), Mestre (+6).</p></section>
+<section><h3>Contra alguém</h3><p>Se você testa uma perícia contra um inimigo na mesa, o número a bater é <b>10 + a perícia que ele usa para resistir</b>. As que não estão na lista resistem com a mesma perícia.</p>
+${tabela(["Você usa", "Ele resiste com"], Object.entries(RESISTE).map(([a, b]) => [a, b].map(k => PERICIAS.find(p => p.chave === k).nome)))}</section>
+<section class="regra-larga"><h3>Lista</h3>${tabela(["Perícia", "Atributo", "Para que serve"], PERICIAS.map(p => [p.nome, NOMES_ATRIBUTOS[p.atributo], p.uso]))}</section>` },
+{ id: "condicoes", nome: "Condições", html: `
 <section class="regra-larga"><h3>Condições</h3>
-<table><thead><tr><th>Condição</th><th>Efeito</th></tr></thead><tbody>${CONDICOES.map(c => `<tr><td>${c.nome}</td><td>${c.efeito}</td></tr>`).join("")}</tbody></table></section>
-</div>`;
+${tabela(["Condição", "Efeito"], CONDICOES.map(c => [c.nome, c.efeito]))}
+<p>O número ao lado da condição é quantas rodadas faltam. Ele cai no fim do turno de quem está com ela.</p></section>` },
+{ id: "mestre", nome: "Para o mestre", mestre: true, html: `
+<section><h3>Conduzir a mesa</h3>
+<ol><li>Na aba <b>Combate</b>, marque os NPCs e inimigos que estão na cena. Os jogadores conectados entram sozinhos.</li>
+<li>Clique em <b>Chamar iniciativa</b>. O dado aparece na tela de cada jogador. Se alguém demorar, use <b>Girar por quem falta</b>.</li>
+<li>Cada jogador monta a mão de 4 cartas. Se alguém sumir, use <b>Começar sem esperar</b>.</li>
+<li>Na vez de um NPC, clique no alvo e escolha a ação. NPCs podem usar todas as habilidades deles.</li>
+<li>Passe com <b>Próximo turno</b> e termine com <b>Encerrar combate</b>.</li></ol></section>
+<section><h3>Ajustes na mão</h3>
+<ul><li>Embaixo da mesa dá para mudar vida, iniciativa e condições de qualquer um, e colocar ou tirar gente no meio do combate.</li>
+<li>Se um jogador cair da conexão, escolha a carta dele em <b>Quem age</b> e jogue por ele.</li>
+<li><b>Proteger</b> é manual: devolva a vida de quem foi protegido e tire de quem protegeu.</li></ul></section>
+<section><h3>Cuidados</h3>
+<ul><li>O painel precisa ficar aberto: é ele que resolve as jogadas.</li>
+<li>Use um painel por vez na mesma mesa. Se abrir outro, vale o último.</li>
+<li>Os jogadores não veem a vida, a energia nem o bônus dos inimigos.</li></ul></section>` }
+];
 
 const API = {
     VERSAO, ATRIBUTOS, NOMES_ATRIBUTOS, USO_ATRIBUTOS, PERICIAS, PERICIAS_JUNTADAS, TIERS, TIERS_BONUS, ARMAS_CLASSES, ARMAS_TIPOS,
-    PATENTES, ORDEM_PATENTES, CONDICOES, DIFICULDADES, REGRAS_HTML,
+    PATENTES, ORDEM_PATENTES, CONDICOES, DIFICULDADES, REGRAS, RESISTE,
     num, clamp, sinal, pontosAtributo, tetoAtributo, pontosPericia, bonusAtributo, vidaBase, energiaBase,
     rolarDado, lerDados, mediaDados, rolarExpressao, rolarTeste,
     nivel, atributo, atributoBruto, pontosRestantes, acimaDoTeto, limitarAtributo, periciasRestantes, treino, alternarPericia, bonusPericia,

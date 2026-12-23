@@ -64,7 +64,7 @@
 
 <nav class="menu" id="menuPrincipal" aria-label="Seções do painel">
 <button type="button" class="menu-item ativo" data-aba="mesa"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><circle cx="17" cy="9.5" r="2.5"/><path d="M2 20c0-3.6 2.6-6 6-6s6 2.4 6 6M15.5 14.6c3.4-.7 6.5 1.4 6.5 5.4"/></svg><span class="menu-texto"><span class="menu-rotulo">Mesa</span><span class="menu-desc">fichas e rolagens</span></span></button>
-<button type="button" class="menu-item" data-aba="combate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l11 12M4 3v4l9 10M20 3 9 15M20 3v4L11 17M6 14l4 4M18 14l-4 4M4 21l4-5M20 21l-4-5"/></svg><span class="menu-texto"><span class="menu-rotulo">Combate</span><span class="menu-desc">turnos e condições</span></span><span class="menu-badge" id="badgeCombate"></span></button>
+<button type="button" class="menu-item" data-aba="combate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l11 12M4 3v4l9 10M20 3 9 15M20 3v4L11 17M6 14l4 4M18 14l-4 4M4 21l4-5M20 21l-4-5"/></svg><span class="menu-texto"><span class="menu-rotulo">Combate</span><span class="menu-desc">mesa de cartas</span></span><span class="menu-badge" id="badgeCombate"></span></button>
 <button type="button" class="menu-item" data-aba="modelos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="10"/><rect x="13.5" y="3" width="7.5" height="6"/><rect x="3" y="16" width="7.5" height="5"/><rect x="13.5" y="12" width="7.5" height="9"/></svg><span class="menu-texto"><span class="menu-rotulo">Modelos</span><span class="menu-desc">inimigos e aliados</span></span></button>
 <button type="button" class="menu-item" data-aba="encontro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M7 21h10M4 7h16M4 7l-2.5 7h5zM20 7l-2.5 7h5z"/></svg><span class="menu-texto"><span class="menu-rotulo">Encontro</span><span class="menu-desc">montar e balancear</span></span></button>
 <button type="button" class="menu-item" data-aba="ranqueador"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H3c0 4 1.5 6 4.5 6M17 5h4c0 4-1.5 6-4.5 6M12 14v4M8 21h8M9 21c0-2 1-3 3-3s3 1 3 3"/></svg><span class="menu-texto"><span class="menu-rotulo">Ranking</span><span class="menu-desc">rank dos campeões</span></span><span class="menu-badge" id="badgeRanq"></span></button>
@@ -88,7 +88,7 @@
 </div>
 </section>
 
-<section class="aba" data-aba="combate" hidden><div id="combateCorpo"></div></section>
+<section class="aba" data-aba="combate" hidden><div class="mesa-jogo" id="mesaJogo"></div><div id="combateCorpo"></div></section>
 <section class="aba" data-aba="modelos" hidden><div id="modelosCorpo"></div></section>
 <section class="aba" data-aba="encontro" hidden><div id="balCorpo"></div></section>
 <section class="aba" data-aba="ranqueador" hidden><div class="box"><h2>Rank dos Campeões</h2><div id="ranqCorpo"></div></div></section>
@@ -137,6 +137,8 @@
 <script src="fracture-regras.js?v=6"></script>
 <script src="fracture-modelos.js?v=6"></script>
 <script src="fracture-ui.js?v=6"></script>
+<script src="fracture-combate.js?v=6"></script>
+<script src="fracture-mesa.js?v=6"></script>
 <script>
 const STORAGE_KEY = "painel-mestre-fracture";
 
@@ -170,7 +172,7 @@ const ABAS = ["mesa", "combate", "modelos", "encontro", "ranqueador", "regras", 
 
 // Categorias da hierarquia, da base para o topo
 const DEGRAUS = Object.entries(FRModelos.CATEGORIAS).map(([id, c]) => ({ id, nome: c.nome, patamar: c.patamar })).reverse();
-let dados = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: true, ranqueador: ranqVazio(), balanco: balPadrao(), combate: combateVazio(), modelos: [] };
+let dados = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: true, ranqueador: ranqVazio(), balanco: balPadrao(), combate: FRCombate.novo(), cena: [], pedidos: {}, modelos: [] };
 let pronto = false;
 let saveTimeout = null;
 let pendente = null;
@@ -224,7 +226,7 @@ function completarEstado(est) {
     est.objetivos = lista(est.objetivos).map(simples);
     est.habilidades = lista(est.habilidades).map(x => ({
         nome: txt(x.nome), descricao: txt(x.descricao), execucao: txt(x.execucao), alcance: txt(x.alcance), duracao: txt(x.duracao),
-        duracaoValor: txt(x.duracaoValor), energia: txt(x.energia), dano: txt(x.dano),
+        duracaoValor: txt(x.duracaoValor), energia: txt(x.energia), dano: txt(x.dano), efeito: txt(x.efeito), alvos: txt(x.alvos), cond: txt(x.cond),
         ngc: x.ngc && typeof x.ngc === "object" ? { descricao: txt(x.ngc.descricao), energia: txt(x.ngc.energia), dano: txt(x.ngc.dano) } : null
     }));
     est.foto = fotoValida(est.foto);
@@ -233,7 +235,7 @@ function completarEstado(est) {
 }
 
 function normalizar(d) {
-    const out = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: !(d && d.semGrupoAberto === false), ranqueador: ranqNormalizar(d && d.ranqueador), balanco: balNormalizar(d && d.balanco), combate: combateVazio(), modelos: [] };
+    const out = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: !(d && d.semGrupoAberto === false), ranqueador: ranqNormalizar(d && d.ranqueador), balanco: balNormalizar(d && d.balanco), combate: FRCombate.novo(), cena: [], pedidos: {}, modelos: [] };
     if (!d || typeof d !== "object") return out;
     (Array.isArray(d.grupos) ? d.grupos : []).forEach(g => {
         if (g && typeof g === "object") out.grupos.push({ id: String(g.id || uid()), nome: String(g.nome || "Grupo"), aberto: g.aberto !== false });
@@ -259,12 +261,10 @@ function normalizar(d) {
     (Array.isArray(d.modelos) ? d.modelos : []).forEach(m => {
         if (m && typeof m === "object" && m.estado && typeof m.estado === "object") out.modelos.push({ id: String(m.id || uid()), estado: completarEstado(m.estado) });
     });
-    const c = d.combate, ids = new Set(out.fichas.map(f => f.id));
-    if (c && typeof c === "object" && Array.isArray(c.itens)) {
-        out.combate.itens = c.itens.filter(i => i && ids.has(i.id)).map(i => ({ id: i.id, ini: num(i.ini, 0), conds: (Array.isArray(i.conds) ? i.conds : []).filter(x => x && FR.CONDICOES.some(k => k.id === x.id)).map(x => ({ id: x.id, rod: clamp(num(x.rod, 1), 0, 99) })) }));
-        out.combate.rodada = Math.max(1, num(c.rodada, 1));
-        out.combate.atual = out.combate.itens.some(i => i.id === c.atual) ? c.atual : (out.combate.itens[0] || {}).id || "";
-    }
+    const ids = new Set(out.fichas.map(f => f.id));
+    out.combate = FRCombate.normalizar(d.combate, ids);
+    out.cena = (Array.isArray(d.cena) ? d.cena : []).filter(id => ids.has(id));
+    if (d.pedidos && typeof d.pedidos === "object") Object.entries(d.pedidos).forEach(([k, p]) => { if (p && p.id) out.pedidos[k] = { id: txt(p.id), erro: txt(p.erro) }; });
     return out;
 }
 
@@ -399,7 +399,7 @@ function secaoHtml(grupo) {
     return `
         <section class="grupo" data-grupo="${esc(id)}">
             <div class="grupo-topo"><button type="button" class="chev" data-action="toggle-grupo" data-id="${esc(id)}" aria-label="Abrir ou fechar grupo">${aberto ? "▼" : "▶"}</button>${nome}<span class="contagem">${fichas.length}</span>
-                ${fichas.length ? `<button type="button" class="btn-mini neutro" data-action="grupo-combate" data-id="${esc(id)}">Levar para o combate</button>` : ""}
+                ${fichas.length ? `<button type="button" class="btn-mini neutro" data-action="grupo-combate" data-id="${esc(id)}">Colocar na mesa de cartas</button>` : ""}
                 ${grupo ? `<button type="button" class="btn-mini neutro" data-action="remover-grupo" data-id="${esc(id)}">Excluir grupo</button>` : ""}</div>
             ${aberto ? corpo : ""}
         </section>`;
@@ -473,6 +473,7 @@ function habilidadesHtml(est) {
         const at = `data-list="habilidades" data-i="${i}"`;
         const sel = (p, lista) => `<select ${at} data-p="${p}"><option value="">Selecione</option>${lista.map(o => `<option value="${esc(o)}"${h[p] === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
         const inp = (rot, p, v, ph) => `<div class="field"><label>${rot}</label><input ${at} data-p="${p}" value="${esc(v)}" placeholder="${ph || ""}"></div>`;
+        const op = (rot, p, lista) => `<div class="field"><label>${rot}</label><select ${at} data-p="${p}">${lista.map(([v, n]) => `<option value="${v}"${h[p] === v ? " selected" : ""}>${n}</option>`).join("")}</select></div>`;
         const ngc = h.ngc
             ? `<div class="ngc-secao"><div class="ngc-titulo"><span>Versão aprimorada</span><button type="button" class="botao-remover" data-action="rm-ngc" data-i="${i}" aria-label="Remover versão aprimorada">×</button></div>
                 <textarea ${at} data-p="ngc.descricao" rows="2" placeholder="O que muda nesta versão">${esc(h.ngc.descricao)}</textarea>
@@ -481,7 +482,7 @@ function habilidadesHtml(est) {
         return `<div class="card-dinamico habilidade-card">
             <div class="linha-topo"><input ${at} data-p="nome" placeholder="Nome da habilidade" value="${esc(h.nome)}"><button type="button" class="hab-usar" data-action="usar-hab" data-i="${i}">Usar${num(h.energia, 0) > 0 ? ` (${num(h.energia, 0)})` : ""}</button><button type="button" class="botao-remover" data-action="rm-item" ${at} aria-label="Remover habilidade">×</button></div>
             <textarea ${at} data-p="descricao" rows="2" placeholder="Descrição">${esc(h.descricao)}</textarea>
-            <div class="campos-habilidade"><div class="field"><label>Execução</label>${sel("execucao", execucaoOpts)}</div><div class="field"><label>Alcance</label>${sel("alcance", alcanceOpts)}</div><div class="field"><label>Duração</label>${sel("duracao", duracaoOpts)}</div>${h.duracao === "X rodadas" ? inp("Quantas rodadas", "duracaoValor", h.duracaoValor) : ""}${inp("Gasto de energia", "energia", h.energia)}${inp("Dano ou cura", "dano", h.dano, "ex.: 2d8+3")}</div>
+            <div class="campos-habilidade"><div class="field"><label>Execução</label>${sel("execucao", execucaoOpts)}</div><div class="field"><label>Alcance</label>${sel("alcance", alcanceOpts)}</div><div class="field"><label>Duração</label>${sel("duracao", duracaoOpts)}</div>${h.duracao === "X rodadas" ? inp("Quantas rodadas", "duracaoValor", h.duracaoValor) : ""}${inp("Gasto de energia", "energia", h.energia)}${inp("Dano ou cura", "dano", h.dano, "ex.: 2d8+3")}${op("O número é", "efeito", [["", "Automático"], ["dano", "Dano"], ["cura", "Cura"], ["efeito", "Só efeito"]])}${op("Alvos", "alvos", [["", "Um alvo"], [FRCombate.VARIOS, FRCombate.VARIOS]])}${op("Condição que causa", "cond", [["", "Nenhuma"]].concat(FR.CONDICOES.map(k => [k.id, k.nome])))}</div>
             <div>${ngc}</div></div>`;
     }).join("");
 }
@@ -584,10 +585,10 @@ function baixarFicha(id) {
     msg(`Ficha de ${resumo(f).nome} baixada. O jogador pode importar esse arquivo na ficha dele.`);
 }
 
-/* ---------- Foto + recorte quadrado ---------- */
+/* ---------- Foto + recorte: em pé como carta (5:7); no Ranqueador, quadrada ---------- */
 
-const CROP_SIZE = 280;
-const FOTO_SAIDA = 400;
+const FOTO_L = 400, FOTO_A = 560;
+let cropL = 250, cropA = 350;
 const cropState = { w: 0, h: 0, base: 1, zoom: 1, x: 0, y: 0 };
 let cropAlvo = null;
 let fotoDestino = null;
@@ -596,8 +597,8 @@ let arrastando = null;
 function aplicarCrop() {
     const img = document.getElementById("cropImg");
     const s = cropState.base * cropState.zoom;
-    cropState.x = Math.min(0, Math.max(CROP_SIZE - cropState.w * s, cropState.x));
-    cropState.y = Math.min(0, Math.max(CROP_SIZE - cropState.h * s, cropState.y));
+    cropState.x = Math.min(0, Math.max(cropL - cropState.w * s, cropState.x));
+    cropState.y = Math.min(0, Math.max(cropA - cropState.h * s, cropState.y));
     img.style.width = (cropState.w * s) + "px";
     img.style.height = (cropState.h * s) + "px";
     img.style.left = cropState.x + "px";
@@ -609,16 +610,19 @@ function abrirCrop(dataUrl) {
     img.onload = () => {
         cropState.w = img.naturalWidth;
         cropState.h = img.naturalHeight;
-        cropState.base = CROP_SIZE / Math.min(cropState.w, cropState.h);
+        cropState.base = Math.max(cropL / cropState.w, cropA / cropState.h);
         cropState.zoom = 1;
         document.getElementById("cropZoom").value = 1;
-        cropState.x = (CROP_SIZE - cropState.w * cropState.base) / 2;
-        cropState.y = (CROP_SIZE - cropState.h * cropState.base) / 2;
+        cropState.x = (cropL - cropState.w * cropState.base) / 2;
+        cropState.y = (cropA - cropState.h * cropState.base) / 2;
         aplicarCrop();
     };
+    cropAlvo = fotoDestino || { tipo: "ficha", id: fichaAbertaId };
+    [cropL, cropA] = cropAlvo.tipo === "elite" ? [280, 280] : [250, 350];
+    $("cropArea").style.width = cropL + "px";
+    $("cropArea").style.height = cropA + "px";
     img.removeAttribute("src");
     img.src = dataUrl;
-    cropAlvo = fotoDestino || { tipo: "ficha", id: fichaAbertaId };
     fotoDestino = null;
     document.getElementById("cropModal").hidden = false;
 }
@@ -633,13 +637,13 @@ function confirmarCrop() {
     const alvo = cropAlvo;
     if (alvo) {
         const elite = alvo.tipo === "elite";
-        const saida = elite ? ELITE_FOTO_SAIDA : FOTO_SAIDA;
+        const [larg, alt] = elite ? [ELITE_FOTO_SAIDA, ELITE_FOTO_SAIDA] : [FOTO_L, FOTO_A];
         const img = document.getElementById("cropImg");
         const s = cropState.base * cropState.zoom;
         const canvas = document.createElement("canvas");
-        canvas.width = saida;
-        canvas.height = saida;
-        canvas.getContext("2d").drawImage(img, -cropState.x / s, -cropState.y / s, CROP_SIZE / s, CROP_SIZE / s, 0, 0, saida, saida);
+        canvas.width = larg;
+        canvas.height = alt;
+        canvas.getContext("2d").drawImage(img, -cropState.x / s, -cropState.y / s, cropL / s, cropA / s, 0, 0, larg, alt);
         const url = canvas.toDataURL("image/jpeg", elite ? 0.82 : 0.85);
         if (elite) {
             const item = dados.ranqueador.itens[alvo.i];
@@ -811,6 +815,7 @@ const nuvem = { app: null, db: null, fs: null };
 let mesaAtual = "";
 let mesaUnsub = null;
 let ultimoMestreTs = 0;
+const enviadoTs = {};
 
 async function nuvemIniciarSdk() {
     if (nuvem.db) return;
@@ -855,10 +860,13 @@ function aplicarDadosNuvem(docId, d) {
     if (tsMestre > (Number(d.aplicouMestreTs) || 0)) {
         if (d.mestreVida !== undefined && d.mestreVida !== null) estado.campos.vidaAtual = String(d.mestreVida);
         if (d.mestreEnergia !== undefined && d.mestreEnergia !== null) estado.campos.energiaAtual = String(d.mestreEnergia);
+        if (d.mestreImpeto !== undefined && d.mestreImpeto !== null) estado.campos.impetoGasto = String(d.mestreImpeto);
     }
 
     let f = dados.fichas.find(x => x.nuvemId === docId);
     if (f) {
+        // este registro saiu antes da última mudança que eu fiz: os meus números valem
+        if (tsMestre < (enviadoTs[docId] || 0)) ["vidaAtual", "energiaAtual", "impetoGasto"].forEach(k => { estado.campos[k] = f.estado.campos[k]; });
         f.estado = estado;
         return { ficha: f, nova: false };
     }
@@ -881,15 +889,17 @@ function aplicarDadosNuvem(docId, d) {
 
 function mesaReceber(snap) {
     let precisaRender = false;
-    const atualizadas = [];
+    const atualizadas = [], pedidos = [];
 
     snap.docChanges().forEach(ch => {
+        if (ch.doc.id === JOGO_DOC && ch.type !== "removed") receberOutroPainel(ch.doc.data());
         if (ch.doc.id === RANQ_DOC) {
             if (ch.type !== "removed") adotarRanqNuvem(ch.doc.data());
             return;
         }
-        if (ch.type === "removed") return;
-        const d = ch.doc.data();
+        if (DOCS_DO_MESTRE.indexOf(ch.doc.id) >= 0 || ch.type === "removed") return;
+        const d = ch.doc.data(), pedidoNovo = receberSinais(ch.doc.id, d);
+        if (pedidoNovo) pedidos.push([ch.doc.id, pedidoNovo]);
         receberRolagens(ch.doc.id, d);
         // só refaz a ficha quando ela mudou; uma rolagem nova não mexe no card nem na ficha aberta
         const registro = [d.dados, d.mestreTs, d.aplicouMestreTs].join("|");
@@ -913,8 +923,9 @@ function mesaReceber(snap) {
     else atualizadas.forEach(id => atualizarCard(id));
 
     agendarSalvar();
-    const online = snap.docs ? snap.docs.filter(d => d.id !== RANQ_DOC).length : snap.size;
-    nuvemStatus(`mesa conectada, ${online} ficha(s) online`, true);
+    contarOnline();
+    pedidos.forEach(([docId, p]) => atenderPedido(docId, p));
+    refrescarJogo();
     atualizarEditorRanq();
 }
 
@@ -931,9 +942,10 @@ async function mesaConectar(codigo) {
         mesaAtual = codigo;
         try { await armazenamento.set(MESA_KEY, codigo); } catch (err) { /* sem problema */ }
         atualizarUiMesa();
+        jogoComecar();
         mesaUnsub = nuvem.fs.onSnapshot(
             nuvem.fs.collection(nuvem.db, "mesas", codigo, "fichas"),
-            mesaReceber,
+            snap => { mesaReceber(snap); if (!mesaLida) { mesaLida = true; publicarJogo(true); } },
             err => { console.error("Erro na mesa:", err); nuvemStatus("mesa: " + nuvemErro(err), false); }
         );
     } catch (err) {
@@ -945,6 +957,7 @@ async function mesaConectar(codigo) {
 }
 
 async function mesaDesconectar() {
+    jogoParar();
     if (mesaUnsub) { mesaUnsub(); mesaUnsub = null; }
     mesaAtual = "";
     Object.keys(feedJogadores).forEach(k => { delete feedJogadores[k]; });
@@ -962,10 +975,12 @@ async function sincronizarRecursos(f) {
     // sempre crescente, mesmo que duas alterações caiam no mesmo milissegundo
     const ts = Math.max(Date.now(), ultimoMestreTs + 1);
     ultimoMestreTs = ts;
+    enviadoTs[f.nuvemId] = ts;
     try {
         await nuvem.fs.setDoc(nuvem.fs.doc(nuvem.db, "mesas", mesaAtual, "fichas", f.nuvemId), {
             mestreVida: r.vidaAtual,
             mestreEnergia: r.energiaAtual,
+            mestreImpeto: num(f.estado.campos.impetoGasto, 0),
             mestreTs: ts
         }, { merge: true });
     } catch (err) {
@@ -1135,128 +1150,229 @@ function atualizarEditorRanq() {
 
 function atualizarBotaoRanq() { $("badgeRanq").innerText = dados.ranqueador.liberado ? "no ar" : ""; }
 
-/* ---------- Combate: turnos, condições e ataques ---------- */
+/* ---------- Combate: a mesa de cartas ----------
+   Este painel é quem manda: recebe os pedidos das fichas, resolve com fracture-combate.js e publica a mesa para todo mundo. */
 
-function combateVazio() { return { rodada: 1, atual: "", itens: [] }; }
-const combateSel = {};
-let ataqueUI = { alvo: "", modo: "", mod: "0", res: null };
+const JOGO_DOC = "mestre-combate", JOGO_FOTOS_DOC = "mestre-cartas";
+const DOCS_DO_MESTRE = [JOGO_DOC, JOGO_FOTOS_DOC];
+const PRESENCA_MS = 60000;
+const FOTOS_LIMITE = 850000;
 
-function condDe(item) { return item.conds.map(c => FR.CONDICOES.find(x => x.id === c.id)).filter(Boolean); }
-function ordenarCombate() { dados.combate.itens.sort((a, b) => b.ini - a.ini); }
+const presencas = {};      // nuvemId -> { valor, visto }
+const sujas = new Set();   // fichas de jogador que mudaram e precisam ir para a nuvem
+const minis = {};          // id da ficha -> { de: foto original, url }
+const jogo = { inicio: 0, passivo: false, timer: null, relogio: null, publicado: "", fotos: "" };
+let mesaLida = false;
 
-function entrarCombate(ids) {
-    const c = dados.combate;
-    ids.forEach(id => {
+function estaOnline(f) { const p = f && f.nuvemId && mesaAtual ? presencas[f.nuvemId] : null; return !!p && p.valor > 0 && Date.now() - p.visto < PRESENCA_MS * 2.5; }
+function contarOnline() { const n = dados.fichas.filter(estaOnline).length; nuvemStatus(`mesa conectada, ${n} ${n === 1 ? "jogador" : "jogadores"} online`, true); }
+
+// O que o motor precisa saber de cada ficha
+const mundo = {
+    achar(id) {
         const f = achar(id);
-        if (!f || c.itens.some(i => i.id === id)) return;
-        c.itens.push({ id, ini: FR.rolarDado(20) + resumo(f).cb.iniciativa, conds: [] });
-    });
-    ordenarCombate();
-    if (!c.itens.some(i => i.id === c.atual)) { c.atual = c.itens.length ? c.itens[0].id : ""; c.rodada = 1; }
-    ataqueUI.res = null;
-    agendarSalvar();
-    renderCombate();
+        if (!f) return null;
+        const r = resumo(f);
+        return {
+            id, nome: r.nome, sub: `Level ${r.nivel}`, lado: f.tipo === "jogador" ? "jogador" : "npc", inimigo: f.tipo === "inimigo", online: estaOnline(f), dono: f.nuvemId, estado: f.estado,
+            vida: r.vidaAtual, vidaMax: r.vidaMax, energia: r.energiaAtual, energiaMax: r.energiaMax, impeto: Math.max(0, r.cb.impetoMax - num(f.estado.campos.impetoGasto, 0)), foto: !!r.foto, cor: txt(f.estado.campos.cor)
+        };
+    },
+    mudar(id, d) {
+        const f = achar(id);
+        if (!f) return;
+        if (d.vida !== undefined) setRecurso(f, "vida", d.vida);
+        if (d.energia !== undefined) setRecurso(f, "energia", d.energia);
+        if (d.impetoGasto !== undefined) f.estado.campos.impetoGasto = String(d.impetoGasto);
+        sujas.add(id);
+    }
+};
+
+function idsNaMesa() {
+    if (dados.combate.fase !== "livre") return dados.combate.itens.map(i => i.id);
+    return dados.fichas.filter(f => estaOnline(f) || dados.cena.indexOf(f.id) >= 0).map(f => f.id);
 }
 
-function vivoNoCombate(i) { const f = achar(i.id); return !!f && resumo(f).vidaAtual > 0; }
+// Toda mudança na mesa passa por aqui: salva, manda vida e energia para as fichas e publica
+function jogoMudou() {
+    const ids = [...sujas];
+    sujas.clear();
+    ids.forEach(id => { const f = achar(id); if (f) { sincronizarRecursos(f); refrescarRecursos(id); } });
+    if (pronto) salvar(); // na hora: se o painel recarregar, o combate continua de onde estava
+    renderCombate();
+}
 
 function passarTurno(dir) {
-    const c = dados.combate, n = c.itens.length;
-    if (!n) return;
-    let k = Math.max(0, c.itens.findIndex(i => i.id === c.atual));
-    // no fim do turno, as condições de quem agiu perdem 1 rodada (0 = até o mestre tirar)
-    if (dir > 0) {
-        const it = c.itens[k], fim = [];
-        it.conds = it.conds.filter(x => { if (x.rod === 0) return true; x.rod--; if (x.rod <= 0) { fim.push(FR.CONDICOES.find(y => y.id === x.id).nome); return false; } return true; });
-        if (fim.length && achar(it.id)) msg(`${resumo(achar(it.id)).nome}: acabou ${fim.join(", ")}.`);
-    }
-    for (let p = 0; p < n; p++) {
-        k += dir;
-        if (k >= n) { k = 0; c.rodada++; }
-        if (k < 0) { if (c.rodada <= 1) { k = 0; break; } k = n - 1; c.rodada--; }
-        if (vivoNoCombate(c.itens[k])) break;
-    }
-    c.atual = c.itens[k].id;
-    ataqueUI.res = null;
-    if (dir > 0) {
-        const it = c.itens[k], f = achar(it.id);
-        if (f && it.conds.some(x => x.id === "sangrando")) {
-            const r = resumo(f), dano = Math.max(2, Math.ceil(r.vidaMax * 0.05));
-            setRecurso(f, "vida", r.vidaAtual - dano);
-            sincronizarRecursos(f);
-            msg(`${r.nome} perdeu ${dano} de vida por sangramento.`);
-        }
-        if (f && condDe(it).some(x => x.perdeAcao)) msg(`${resumo(f).nome} está atordoado e perde a ação padrão.`);
-    }
-    mudou();
+    const c = dados.combate, quem = achar(c.atual), fim = FRCombate.passar(c, mundo, dir);
+    if (fim.length && quem) msg(`${resumo(quem).nome}: acabou ${fim.join(", ")}.`);
+    jogoMudou();
 }
 
-function atacarNoCombate() {
-    const c = dados.combate, ia = c.itens.find(i => i.id === c.atual), ib = c.itens.find(i => i.id === ataqueUI.alvo);
-    const a = ia && achar(ia.id), b = ib && achar(ib.id);
-    if (!a || !b) { msg("Escolha um alvo."); return; }
-    const ca = condDe(ia), cbs = condDe(ib), ra = resumo(a), rb = resumo(b);
-    const bonus = ra.cb.ataque + num(ataqueUI.mod, 0) + ca.reduce((s, x) => s + x.atq, 0);
-    const def = rb.cb.defesa + cbs.reduce((s, x) => s + x.def, 0);
-    const { r, item } = testar(a, `Ataque em ${rb.nome}`, bonus, def, ataqueUI.modo);
-    let dano = null;
-    if (r.sucesso) dano = FR.rolarDano(ra.cb, { critico: r.critico, fator: ca.reduce((s, x) => s * (x.dano || 1), 1) });
-    item.detalhe += ` contra defesa ${def}`;
-    ataqueUI.res = { alvo: b.id, texto: `${ra.nome} rolou ${r.total} contra defesa ${def} de ${rb.nome}: ${r.critico ? "crítico!" : r.sucesso ? "acertou." : "errou."}`, dano: dano ? dano.total : 0, detalhe: dano ? dano.detalhe : "" };
-    registrar(a, item);
+// Executa um pedido, venha de uma ficha ou dos cliques do mestre
+function executar(p) {
+    const c = dados.combate, alvos = (Array.isArray(p.alvos) ? p.alvos : []).map(String).filter(id => idsNaMesa().indexOf(id) >= 0);
+    let r = { erro: "Pedido desconhecido." };
+    if (p.tipo === "iniciativa") {
+        r = c.fase === "iniciativa" ? FRCombate.girarIniciativa(c, mundo, p.de) : { erro: "A iniciativa já passou." };
+        FRCombate.avancarFase(c, mundo, false);
+    } else if (p.tipo === "carta") r = c.fase === "mao" ? FRCombate.escolherCarta(c, mundo, p.de, txt(p.nome)) : { erro: "A escolha das cartas já passou." };
+    else if (p.tipo === "passar") { if (c.fase === "turnos" && c.atual === p.de) { passarTurno(1); r = {}; } else r = { erro: "O turno já passou." }; }
+    else if (p.tipo === "responder") r = FRCombate.responder(c, mundo, p.de, p.resposta, p.evento);
+    else if (p.tipo === "agir") r = FRCombate.agir(c, mundo, p.de, { tipo: p.acao, alvos, habNome: p.habNome, aprimorada: !!p.aprimorada, pericia: p.pericia, modo: p.modo, mod: p.mod });
+    if (r.evento) {
+        const e = r.evento, f = achar(e.de);
+        feedMestre.unshift({ ts: Date.now(), quem: f ? resumo(f).nome : "Mesa", titulo: e.titulo, total: e.total === undefined ? "•" : e.total, detalhe: e.texto, critico: e.critico, desastre: e.desastre, grau: e.sucesso === null || e.sucesso === undefined || e.d20 === undefined ? null : e.sucesso ? "Sucesso" : "Falha", corGrau: e.sucesso ? "sucesso" : "falha" });
+        feedMestre = feedMestre.slice(0, 30);
+        renderFeed();
+    }
+    return r;
+}
+
+/* ---------- Pedidos que chegam das fichas ---------- */
+
+// Anota quem está com a ficha aberta. Devolve o pedido, se houver um que ainda não foi atendido.
+function receberSinais(docId, d) {
+    const valor = Number(d.presenca) || 0, p = presencas[docId];
+    if (!p) presencas[docId] = { valor, visto: Math.abs(Date.now() - valor) < PRESENCA_MS * 2.5 ? Date.now() : 0 };
+    else if (p.valor !== valor) presencas[docId] = { valor, visto: Date.now() };
+    if (!d.pedido) return null;
+    let q;
+    try { q = JSON.parse(d.pedido); } catch (err) { return null; }
+    if (!q || typeof q !== "object" || !q.id || (dados.pedidos[docId] || {}).id === q.id) return null;
+    // ao abrir o painel, um pedido antigo só vale se for do combate que ainda está acontecendo
+    if (!mesaLida && (!q.cid || q.cid !== dados.combate.cid)) { dados.pedidos[docId] = { id: txt(q.id), erro: "" }; return null; }
+    return q;
+}
+
+function atenderPedido(docId, p) {
+    if (jogo.passivo) return;
+    const f = dados.fichas.find(x => x.nuvemId === docId);
+    let r;
+    if (!f) r = { erro: "O mestre ainda não recebeu a sua ficha." };
+    else if (txt(p.cid) !== dados.combate.cid) r = { erro: "Esse combate já acabou." };
+    else r = executar(Object.assign({}, p, { de: f.id })); // cada ficha só age por si
+    dados.pedidos[docId] = { id: txt(p.id), erro: r.erro || "" };
+    jogoMudou();
+}
+
+/* ---------- Publicar a mesa ---------- */
+
+const mesaTela = FRMesa.criar($("mesaJogo"), {
+    mestre: true,
+    meu: () => "",
+    estado: id => (achar(id) || {}).estado,
+    foto: id => { const f = achar(id); return f ? fotoValida(f.estado.foto) : ""; },
+    abrir: id => abrirFicha(id),
+    pedir: p => { const r = executar(p); if (r.erro) msg(r.erro); jogoMudou(); }
+});
+
+function jogoRef(id) { return nuvem.fs.doc(nuvem.db, "mesas", mesaAtual, "fichas", id); }
+function agendarPublicacao() {
+    if (!mesaLida || jogo.passivo || !mesaAtual) return;
+    clearTimeout(jogo.timer);
+    jogo.timer = setTimeout(publicarJogo, 60);
+}
+async function publicarJogo(sinal) {
+    if (!mesaLida || jogo.passivo || !mesaAtual || !nuvem.db) return;
+    const estado = JSON.stringify(FRCombate.vista(dados.combate, mundo, idsNaMesa())), respostas = JSON.stringify(dados.pedidos), chave = estado + respostas;
+    try {
+        if (sinal === true || chave !== jogo.publicado) {
+            jogo.publicado = chave;
+            await nuvem.fs.setDoc(jogoRef(JOGO_DOC), { estado, respostas, vivo: Date.now(), painel: jogo.inicio });
+        }
+        await publicarFotos();
+    } catch (err) {
+        jogo.publicado = "";
+        console.error("Erro ao publicar a mesa de jogo:", err);
+        nuvemStatus("mesa de jogo: " + nuvemErro(err), false);
+    }
+}
+// As fotos vão em um documento à parte, para cada jogada não carregar tudo de novo
+async function publicarFotos() {
+    const fotos = {};
+    let peso = 0;
+    for (const id of idsNaMesa()) {
+        const f = achar(id), de = f && fotoValida(f.estado.foto);
+        if (!de) continue;
+        if (!minis[id] || minis[id].de !== de) minis[id] = { de, url: await FRMesa.miniatura(de) };
+        peso += minis[id].url.length;
+        if (minis[id].url && peso < FOTOS_LIMITE) fotos[id] = minis[id].url;
+    }
+    const texto = JSON.stringify(fotos);
+    if (texto === jogo.fotos || !mesaAtual) return;
+    jogo.fotos = texto;
+    await nuvem.fs.setDoc(jogoRef(JOGO_FOTOS_DOC), { fotos: texto });
+}
+
+function jogoComecar() {
+    mesaLida = false;
+    Object.assign(jogo, { inicio: Date.now(), passivo: false, publicado: "", fotos: "" });
+    clearInterval(jogo.relogio);
+    let voltas = 0;
+    // a cada 20 s confere quem saiu; a cada minuto avisa que o painel está aberto
+    jogo.relogio = setInterval(() => { contarOnline(); refrescarJogo(); if (++voltas % 3 === 0) publicarJogo(true); }, PRESENCA_MS / 3);
+}
+function jogoParar() {
+    clearInterval(jogo.relogio);
+    clearTimeout(jogo.timer);
+    if (mesaAtual && nuvem.db && mesaLida && !jogo.passivo) nuvem.fs.setDoc(jogoRef(JOGO_DOC), { vivo: 0 }, { merge: true }).catch(() => {});
+    mesaLida = false;
+    Object.keys(presencas).forEach(k => { delete presencas[k]; });
+    setTimeout(renderCombate, 0);
+}
+// Dois painéis abertos na mesma mesa aplicariam o dano duas vezes: vale o que abriu por último
+function receberOutroPainel(d) {
+    if (jogo.passivo || !(Number(d.painel) > jogo.inicio)) return;
+    jogo.passivo = true;
     renderCombate();
 }
-
-function aplicarDanoCombate(fator) {
-    const res = ataqueUI.res, f = res && achar(res.alvo);
-    if (!f || !res.dano) return;
-    const d = Math.ceil(res.dano * fator), r = resumo(f);
-    setRecurso(f, "vida", r.vidaAtual - d);
-    sincronizarRecursos(f);
-    ataqueUI.res = { texto: `${r.nome} levou ${d} de dano${r.vidaAtual - d <= 0 ? " e caiu" : ""}.`, dano: 0 };
-    mudou();
+function refrescarJogo() {
+    if (!mesaTela.vista() || JSON.stringify(FRCombate.vista(dados.combate, mundo, idsNaMesa(), true)) !== JSON.stringify(mesaTela.vista())) renderCombate();
+    else agendarPublicacao();
 }
 
+/* ---------- Tela do combate ---------- */
+
 function renderCombate() {
-    const el = $("combateCorpo");
-    if (!el) return;
-    const c = dados.combate;
-    c.itens = c.itens.filter(i => achar(i.id));
-    $("badgeCombate").innerText = c.itens.length ? c.rodada : "";
+    const el = $("combateCorpo"), c = dados.combate;
+    if (!el || !pronto) return;
+    c.itens.filter(i => !achar(i.id)).forEach(i => FRCombate.sair(c, mundo, i.id));
+    dados.cena = dados.cena.filter(id => achar(id));
+    $("badgeCombate").innerText = c.fase === "livre" ? "" : c.fase === "turnos" ? c.rodada : "•";
+    agendarPublicacao();
     if (el.closest(".aba").hidden) return;
-    const fora = dados.fichas.filter(f => !c.itens.some(i => i.id === f.id));
-    if (!c.itens.length) {
-        const linha = f => { const r = resumo(f); return `<label class="bal-check"><input type="checkbox" data-sel="${esc(f.id)}"${combateSel[f.id] ? " checked" : ""}> ${esc(r.nome)} <span class="small">${TIPOS[f.tipo]}, level ${r.nivel}, iniciativa ${FR.sinal(r.cb.iniciativa)}</span></label>`; };
-        el.innerHTML = `<div class="box"><h2>Começar um combate</h2><p class="nota" style="margin: 0 0 12px;">Marque quem participa. A iniciativa é rolada para todos na hora.</p>
-            ${dados.fichas.length ? dados.grupos.map(g => ({ nome: g.nome, f: dados.fichas.filter(x => x.grupoId === g.id) })).concat([{ nome: "Sem grupo", f: dados.fichas.filter(x => !x.grupoId) }]).filter(g => g.f.length).map(g => `<h3>${esc(g.nome)}</h3>${g.f.map(linha).join("")}`).join("") : `<p class="vazio-geral">Ainda não há fichas na mesa. Crie inimigos na aba Modelos ou monte um grupo na aba Encontro.</p>`}
-            <div class="botoes" style="margin-top: 16px;"><button type="button" class="cheio" data-action="cb-comecar"${dados.fichas.length ? "" : " disabled"}>Rolar iniciativa e começar</button><button type="button" class="neutro" data-action="cb-marcar"${dados.fichas.length ? "" : " disabled"}>Marcar todos</button></div></div>`;
-        return;
-    }
-    const atual = c.itens.find(i => i.id === c.atual) || c.itens[0], fa = achar(atual.id), ra = resumo(fa);
-    if (!c.itens.some(i => i.id === ataqueUI.alvo) || ataqueUI.alvo === atual.id || !vivoNoCombate(c.itens.find(i => i.id === ataqueUI.alvo))) {
-        const mau = fa.tipo === "inimigo", alvo = c.itens.find(i => i.id !== atual.id && vivoNoCombate(i) && (achar(i.id).tipo === "inimigo") !== mau);
-        ataqueUI.alvo = alvo ? alvo.id : "";
-    }
+    $("mesaJogo").hidden = jogo.passivo;
+    if (jogo.passivo) { el.innerHTML = `<div class="box"><h2>A mesa está em outro painel</h2><p>Um painel aberto depois deste assumiu o combate desta mesa. Use só um de cada vez. Para voltar a usar este, recarregue a página.</p></div>`; return; }
+    mesaTela.atualizar(FRCombate.vista(c, mundo, idsNaMesa(), true));
+    // não atrapalha quem está digitando em um campo daqui
+    const foco = document.activeElement && el.contains(document.activeElement) && document.activeElement.matches("input") ? document.activeElement : null;
+    const alvoFoco = foco ? [foco.dataset.ini !== undefined ? "ini" : "id", foco.dataset.ini || foco.dataset.id, foco.value] : null;
+    el.innerHTML = c.fase === "livre" ? preparoHtml() : controleHtml();
+    if (alvoFoco && alvoFoco[1]) { const n = [...el.querySelectorAll("input")].find(x => x.dataset[alvoFoco[0]] === alvoFoco[1]); if (n) { n.focus(); n.value = alvoFoco[2]; } }
+}
+
+function preparoHtml() {
+    const naMesa = idsNaMesa();
+    const linha = f => { const r = resumo(f), on = estaOnline(f), dentro = naMesa.indexOf(f.id) >= 0; return `<button type="button" class="mj-extra ${f.tipo}${dentro ? " on" : ""}" data-action="cb-cena" data-id="${esc(f.id)}" aria-pressed="${dentro}"${on ? " disabled" : ""} title="${on ? "Conectado: já está na mesa" : dentro ? "Clique para tirar da mesa" : "Clique para colocar na mesa"}">${esc(r.nome)}<small>${on ? "conectado" : `${TIPOS[f.tipo]}, level ${r.nivel}`}</small></button>`; };
+    const grupos = dados.grupos.map(g => ({ id: g.id, nome: g.nome, f: dados.fichas.filter(x => x.grupoId === g.id) })).concat([{ id: "", nome: "Sem grupo", f: dados.fichas.filter(x => !x.grupoId) }]).filter(g => g.f.length);
+    return `<div class="box"><div class="box-cabeca"><h2>Quem está na mesa</h2><button type="button" class="cheio" data-action="cb-iniciativa"${naMesa.length < 2 ? " disabled" : ""}>Chamar iniciativa</button></div>
+        <p class="nota" style="margin: 0 0 14px;">Quem conecta entra sozinho. Clique nos NPCs e inimigos para colocar ou tirar: o que está marcado aparece na tela dos jogadores.</p>
+        ${grupos.map(g => `<div class="cena-grupo"><h3>${esc(g.nome)} <button type="button" class="btn-mini neutro" data-action="cb-cena-grupo" data-g="${esc(g.id)}">Todos</button></h3><div class="mj-extras">${g.f.map(linha).join("")}</div></div>`).join("") || `<p class="vazio-geral">Ainda não há fichas. Crie inimigos na aba Modelos ou monte um grupo na aba Encontro.</p>`}</div>`;
+}
+
+function controleHtml() {
+    const c = dados.combate, fora = dados.fichas.filter(f => !FRCombate.item(c, f.id));
     const linhas = c.itens.map(i => {
-        const f = achar(i.id), r = resumo(f), id = esc(i.id), cs = condDe(i);
-        const extra = cs.reduce((s, x) => s + x.def, 0);
-        return `<div class="turno ${f.tipo}${i.id === c.atual ? " atual" : ""}${r.vidaAtual === 0 ? " caido" : ""}">
-            <input type="number" data-ini="${id}" value="${i.ini}" aria-label="Iniciativa de ${esc(r.nome)}">
-            <div><strong>${esc(r.nome)}</strong><span class="small">Defesa ${r.cb.defesa + extra}${extra ? ` (${FR.sinal(extra)})` : ""}, ataque ${FR.sinal(r.cb.ataque + cs.reduce((s, x) => s + x.atq, 0))}${r.cb.acoes > 1 ? `, ${r.cb.acoes} ações` : ""}</span></div>
+        const f = achar(i.id), r = resumo(f), id = esc(i.id), extra = FRCombate.somaCond(i, "def"), falta = i.mao && i.mao.faltam ? `. Só ${FRCombate.MAO_TOTAL - i.mao.faltam} ${FRCombate.MAO_TOTAL - i.mao.faltam === 1 ? "habilidade" : "habilidades"} na ficha` : "";
+        return `<div class="turno ${f.tipo}${i.id === c.atual && c.fase === "turnos" ? " atual" : ""}${r.vidaAtual === 0 ? " caido" : ""}">
+            <input type="number" data-ini="${id}" value="${i.ini === null ? "" : i.ini}" placeholder="?" aria-label="Iniciativa de ${esc(r.nome)}">
+            <div><strong>${esc(r.nome)}</strong><span class="small">Defesa ${r.cb.defesa + extra}${extra ? ` (${FR.sinal(extra)})` : ""}, ataque ${FR.sinal(r.cb.ataque + FRCombate.somaCond(i, "atq"))}${r.cb.acoes > 1 ? `, ${r.cb.acoes} ações` : ""}, energia ${r.energiaAtual}${falta}</span></div>
             <div class="t-vida"><div class="recurso-linha"><input type="number" class="num" data-action="set-vida" data-id="${id}" value="${r.vidaAtual}" aria-label="Vida de ${esc(r.nome)}"><span class="max">/ ${r.vidaMax}</span><div class="ajustes">${[-5, -1, 1, 5].map(d => `<button type="button" class="btn-mini neutro" data-action="ajuste" data-rec="vida" data-delta="${d}" data-id="${id}">${d > 0 ? "+" : "−"}${Math.abs(d)}</button>`).join("")}</div></div><div class="bar"><div class="fill" style="width:${r.vidaAtual / r.vidaMax * 100}%"></div></div></div>
             <div class="conds">${i.conds.map(x => { const k = FR.CONDICOES.find(y => y.id === x.id); return `<button type="button" class="cond${k.bom ? " bom" : ""}" data-action="cb-cond-rm" data-id="${id}" data-c="${x.id}" title="${esc(k.efeito)} Clique para tirar.">${k.nome}${x.rod ? ` ${x.rod}` : ""} ×</button>`; }).join("")}<select data-cond="${id}" aria-label="Adicionar condição"><option value="">+ Condição</option>${FR.CONDICOES.map(k => `<option value="${k.id}">${k.nome}</option>`).join("")}</select></div>
             <button type="button" class="botao-remover" data-action="cb-sair" data-id="${id}" title="Tirar do combate" aria-label="Tirar do combate">×</button></div>`;
     }).join("");
-    const res = ataqueUI.res;
-    el.innerHTML = `
-        <div class="barra-acoes"><span class="rodada">Rodada ${c.rodada}</span><span class="espaco"></span><button type="button" class="neutro" data-action="cb-voltar">Voltar turno</button><button type="button" class="cheio" data-action="cb-proximo">Próximo turno</button><button type="button" class="neutro" data-action="cb-fim">Encerrar</button></div>
-        <div class="box"><h2>Vez de ${esc(ra.nome)}</h2>
-            <div class="ataque-painel"><div class="field"><label>Atacar</label><select data-atk="alvo"><option value="">Escolha o alvo</option>${c.itens.filter(i => i.id !== atual.id && vivoNoCombate(i)).map(i => `<option value="${esc(i.id)}"${ataqueUI.alvo === i.id ? " selected" : ""}>${esc(resumo(achar(i.id)).nome)}</option>`).join("")}</select></div>
-                <div class="field"><label>Rolagem</label><select data-atk="modo">${[["", "Normal"], ["vantagem", "Vantagem"], ["desvantagem", "Desvantagem"]].map(([v, n]) => `<option value="${v}"${ataqueUI.modo === v ? " selected" : ""}>${n}</option>`).join("")}</select></div>
-                <div class="field"><label>Modificador</label><input type="number" data-atk="mod" value="${esc(ataqueUI.mod)}"></div>
-                <button type="button" class="cheio" data-action="cb-atacar">Atacar</button><button type="button" class="neutro" data-action="abrir-ficha" data-id="${esc(atual.id)}">Abrir ficha</button></div>
-            ${fa.estado.habilidades.length ? `<div class="botoes" style="margin-top: 12px;">${fa.estado.habilidades.map((h, i) => `<button type="button" class="hab-usar btn-mini" data-action="cb-hab" data-i="${i}" title="${esc(h.descricao)}">${esc(h.nome || "Habilidade")}${num(h.energia, 0) ? ` (${num(h.energia, 0)})` : ""}</button>`).join("")}<span class="small">Energia ${ra.energiaAtual} de ${ra.energiaMax}</span></div>` : ""}
-            <div class="ataque-res">${res ? `${esc(res.texto)}${res.dano ? ` <b>${res.dano} de dano</b> <span class="small">${esc(res.detalhe)}</span><div class="botoes" style="margin-top: 10px;"><button type="button" class="btn-mini cheio" data-action="cb-dano" data-f="1">Aplicar ${res.dano}</button><button type="button" class="btn-mini neutro" data-action="cb-dano" data-f="0.5">Bloqueou: aplicar ${Math.ceil(res.dano / 2)}</button></div>` : ""}` : ""}</div></div>
+    const passos = c.fase === "iniciativa" ? `<button type="button" class="cheio" data-action="cb-forcar">Girar por quem falta</button>` : c.fase === "mao" ? `<button type="button" class="cheio" data-action="cb-forcar">Começar sem esperar</button>` : `<button type="button" class="neutro" data-action="cb-voltar">Voltar turno</button><button type="button" class="cheio" data-action="cb-proximo">Próximo turno</button>`;
+    return `<div class="barra-acoes" style="margin-top: 16px;"><span class="rodada">${c.fase === "turnos" ? `Rodada ${c.rodada}` : c.fase === "mao" ? "Escolha das cartas" : "Iniciativa"}</span><span class="espaco"></span>${passos}<button type="button" class="neutro" data-action="cb-fim">Encerrar combate</button></div>
         <div>${linhas}</div>
         ${fora.length ? `<div class="barra-acoes" style="margin-top: 14px;"><select id="cbEntrar" style="width: auto;" aria-label="Quem entra">${fora.map(f => `<option value="${esc(f.id)}">${esc(resumo(f).nome)}</option>`).join("")}</select><button type="button" class="neutro" data-action="cb-entrar">Colocar no combate</button></div>` : ""}`;
 }
@@ -1832,7 +1948,7 @@ function abrirAba(nome, semHash) {
 const ACOES = {
     "ir": el => abrirAba(el.dataset.aba),
     "toggle-grupo": (el, id) => { if (id === "") dados.semGrupoAberto = !dados.semGrupoAberto; else { const g = dados.grupos.find(x => x.id === id); if (g) g.aberto = !g.aberto; } mudou(); },
-    "grupo-combate": (el, id) => { entrarCombate(dados.fichas.filter(f => (f.grupoId || "") === id).map(f => f.id)); abrirAba("combate"); },
+    "grupo-combate": (el, id) => { dados.fichas.filter(f => (f.grupoId || "") === id).forEach(f => { if (dados.combate.fase !== "livre") FRCombate.entrar(dados.combate, mundo, f.id); else if (dados.cena.indexOf(f.id) < 0) dados.cena.push(f.id); }); jogoMudou(); abrirAba("combate"); },
     "remover-grupo": (el, id) => pedirConfirmacao(el, "rg:" + id, () => {
         dados.grupos = dados.grupos.filter(g => g.id !== id);
         dados.fichas.forEach(x => { if (x.grupoId === id) x.grupoId = null; });
@@ -1897,17 +2013,21 @@ const ACOES = {
     "foto-escolher": () => { fotoDestino = null; $("fotoInput").click(); },
     "foto-remover": () => { const f = fichaAberta(); if (!f) return; f.estado.foto = ""; $("sf-fotowrap").innerHTML = fotoInner(f.estado); agendarSalvar(); },
 
-    "cb-marcar": () => { const todos = dados.fichas.every(f => combateSel[f.id]); dados.fichas.forEach(f => { combateSel[f.id] = !todos; }); renderCombate(); },
-    "cb-comecar": () => { const ids = dados.fichas.filter(f => combateSel[f.id]).map(f => f.id); if (ids.length < 2) { msg("Marque pelo menos dois participantes."); return; } entrarCombate(ids); },
-    "cb-entrar": () => entrarCombate([$("cbEntrar").value]),
-    "cb-sair": (el, id) => { const c = dados.combate; if (c.atual === id && c.itens.length > 1) { const k = c.itens.findIndex(i => i.id === id); c.atual = c.itens[(k + 1) % c.itens.length].id; } c.itens = c.itens.filter(i => i.id !== id); agendarSalvar(); renderCombate(); },
+    "cb-iniciativa": () => {
+        const ids = idsNaMesa();
+        if (ids.length < 2) { msg("Coloque pelo menos dois participantes na mesa."); return; }
+        FRCombate.chamarIniciativa(dados.combate, mundo, ids);
+        jogoMudou();
+    },
+    "cb-cena": (el, id) => { const i = dados.cena.indexOf(id); if (i >= 0) dados.cena.splice(i, 1); else dados.cena.push(id); jogoMudou(); },
+    "cb-cena-grupo": el => { const ids = dados.fichas.filter(f => (f.grupoId || "") === el.dataset.g && !estaOnline(f)).map(f => f.id), todos = ids.every(id => dados.cena.indexOf(id) >= 0); dados.cena = dados.cena.filter(id => ids.indexOf(id) < 0).concat(todos ? [] : ids); jogoMudou(); },
+    "cb-forcar": () => { FRCombate.avancarFase(dados.combate, mundo, true); jogoMudou(); },
+    "cb-entrar": () => { FRCombate.entrar(dados.combate, mundo, $("cbEntrar").value); jogoMudou(); },
+    "cb-sair": (el, id) => { FRCombate.sair(dados.combate, mundo, id); dados.cena = dados.cena.filter(x => x !== id); jogoMudou(); },
     "cb-proximo": () => passarTurno(1),
     "cb-voltar": () => passarTurno(-1),
-    "cb-fim": el => pedirConfirmacao(el, "cb-fim", () => { dados.combate = combateVazio(); ataqueUI.res = null; agendarSalvar(); renderCombate(); }),
-    "cb-atacar": () => atacarNoCombate(),
-    "cb-dano": el => aplicarDanoCombate(Number(el.dataset.f) || 1),
-    "cb-hab": el => { const f = achar(dados.combate.atual), h = f && f.estado.habilidades[num(el.dataset.i, -1)]; if (h) usarHabilidade(f, h, false); },
-    "cb-cond-rm": (el, id) => { const i = dados.combate.itens.find(x => x.id === id); if (i) { i.conds = i.conds.filter(c => c.id !== el.dataset.c); agendarSalvar(); renderCombate(); } },
+    "cb-fim": el => pedirConfirmacao(el, "cb-fim", () => { dados.cena = dados.combate.itens.map(i => i.id).filter(id => achar(id) && !estaOnline(achar(id))); FRCombate.encerrar(dados.combate); jogoMudou(); msg("Combate encerrado."); }),
+    "cb-cond-rm": (el, id) => { const i = FRCombate.item(dados.combate, id); if (i) { i.conds = i.conds.filter(c => c.id !== el.dataset.c); jogoMudou(); } },
 
     "mod-sel": el => { modUI.sel = el.dataset.m; modUI.nivel = 0; modUI.patente = ""; modUI.nome = ""; atualizarModelo(); if (window.innerWidth < 900) $("modDetalhe").parentNode.scrollIntoView({ block: "start" }); },
     "mod-nivel": el => { modUI.nivel = num(el.dataset.v, 1); $("modDetalhe").innerHTML = modeloDetalheHtml(); },
@@ -1970,7 +2090,6 @@ document.addEventListener("input", e => {
     if (t.tagName === "SELECT" || t.type === "checkbox") return;
     if (d.mod === "busca" || d.mod === "nome" || d.mod === "qtd") { modAplicar(t); return; }
     if (d.bal !== undefined) { balAplicar(t); return; }
-    if (d.atk) { ataqueUI[d.atk] = t.value; return; }
     if (d.ranq === "nome") { const it = dados.ranqueador.itens[num(d.i, -1)]; if (it) { it.nome = t.value.slice(0, 40); ranqMudou(); } return; }
     const f = fichaAberta();
     if (!f) return;
@@ -1982,13 +2101,11 @@ document.addEventListener("change", e => {
     const t = e.target, d = t.dataset || {};
     if (d.mod !== undefined) { modAplicar(t); return; }
     if (d.bal !== undefined) { if (t.tagName === "SELECT" || t.type === "checkbox") balAplicar(t); return; }
-    if (d.sel) { combateSel[d.sel] = t.checked; return; }
-    if (d.atk) { ataqueUI[d.atk] = t.value; return; }
-    if (d.ini) { const i = dados.combate.itens.find(x => x.id === d.ini); if (i) { i.ini = num(t.value, i.ini); ordenarCombate(); agendarSalvar(); renderCombate(); } return; }
+    if (d.ini) { const i = dados.combate.itens.find(x => x.id === d.ini); if (i) { i.ini = num(t.value, i.ini); FRCombate.ordenar(dados.combate, mundo); FRCombate.avancarFase(dados.combate, mundo, false); jogoMudou(); } return; }
     if (d.cond) {
         const i = dados.combate.itens.find(x => x.id === d.cond);
-        if (i && t.value) { i.conds = i.conds.filter(c => c.id !== t.value).concat([{ id: t.value, rod: 2 }]); agendarSalvar(); }
-        renderCombate();
+        if (i && t.value) { i.conds = i.conds.filter(c => c.id !== t.value).concat([{ id: t.value, rod: 2 }]); }
+        jogoMudou();
         return;
     }
     if (d.ranq === "auto") { dados.ranqueador.auto = !!t.checked; ranqMudou(); return; }
@@ -2113,12 +2230,12 @@ cropArea.addEventListener("pointermove", e => {
 document.getElementById("cropZoom").addEventListener("input", e => {
     const novoZoom = parseFloat(e.target.value);
     const sAntigo = cropState.base * cropState.zoom;
-    const cx = (CROP_SIZE / 2 - cropState.x) / sAntigo;
-    const cy = (CROP_SIZE / 2 - cropState.y) / sAntigo;
+    const cx = (cropL / 2 - cropState.x) / sAntigo;
+    const cy = (cropA / 2 - cropState.y) / sAntigo;
     cropState.zoom = novoZoom;
     const sNovo = cropState.base * novoZoom;
-    cropState.x = CROP_SIZE / 2 - cx * sNovo;
-    cropState.y = CROP_SIZE / 2 - cy * sNovo;
+    cropState.x = cropL / 2 - cx * sNovo;
+    cropState.y = cropA / 2 - cy * sNovo;
     aplicarCrop();
 });
 document.getElementById("cropConfirmar").addEventListener("click", confirmarCrop);
@@ -2146,7 +2263,7 @@ async function iniciar() {
         console.error("Erro ao carregar painel:", err);
     } finally {
         pronto = true;
-        $("regrasCorpo").innerHTML = FR.REGRAS_HTML;
+        FRUI.regras($("regrasCorpo"), true);
         render();
         atualizarBotaoRanq();
         abrirAba((location.hash || "").replace("#", ""), true);
