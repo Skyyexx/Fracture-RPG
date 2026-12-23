@@ -76,11 +76,11 @@ function formacao(n, larg, alt, maxima) {
 }
 
 /* ctx: { mestre, meu() -> id da minha carta (ficha), estado(id) -> ficha de quem age, foto(id) -> url,
-          pedir(p) -> manda { tipo, de, ... }, abrir(id) -> abre a ficha (mestre) } */
+          pedir(p) -> manda { tipo, de, ... }; só no mestre: abrir(id) -> abre a ficha, adicionar(), tirar(id), podeTirar(id) } */
 function criar(el, ctx) {
     let v = null, ultima = "", vistos = null, pct = {}, turnoVisto = "", esperando = 0, tempoEspera = null;
     const ui = { alvo: "", ator: "", aba: "ataque", modo: "", mod: 0, multi: null, extras: [] };
-    let folha = null, chamada = null, chamadaTipo = "", escolha = "", fila = [], tocando = false;
+    let folha = null, chamada = null, chamadaTipo = "", escolha = "", fila = [], tocando = false, minhaIni = null, iniTimer = null, viraTimer = null, segura = 0;
     const nos = new Map(), partes = {}; // cartas e pedaços já desenhados: só mexe no que mudou
     let passa = { chave: "", desde: 0 };
 
@@ -91,21 +91,31 @@ function criar(el, ctx) {
 
     /* ---------- pedidos ---------- */
 
+    function rolaDado(p) {
+        if (p.tipo === "responder") return true;
+        if (p.tipo !== "agir") return false;
+        if (p.acao !== "habilidade") return true;
+        const h = ctx.estado(p.de).habilidades.find(x => x.nome === p.habNome), e = h && C.efeitosDe(h, p.aprimorada);
+        return !!h && !!(e.dano || e.debuffs.length || e.cura || C.periciaDe(h));
+    }
     function pedir(p) {
         if (esperando) return;
         if (!ctx.mestre) {
+            if (rolaDado(p) && !tocando && !parado()) rolarCentro(p.de, p.tipo === "agir" ? "sua jogada" : "sua resposta");
             esperando = 1;
             clearTimeout(tempoEspera);
-            tempoEspera = setTimeout(() => { if (esperando) { esperando = 0; FRUI.avisar("O painel do mestre não respondeu. Ele precisa estar aberto e conectado."); desenhar(); desenharChamada(true); } }, 9000);
+            tempoEspera = setTimeout(() => { if (esperando) { soltar(); if (!tocando) limparCentro(); FRUI.avisar("O painel do mestre não respondeu. Ele precisa estar aberto e conectado."); desenhar(); desenharChamada(true); } }, 9000);
         }
         ctx.pedir(p);
         if (!ctx.mestre) { desenhar(); desenharChamada(true); }
     }
+    // o pedido não deu certo: a pessoa pode tentar de novo
+    function soltar() { esperando = 0; minhaIni = null; escolha = ""; segura = 0; }
     // chamada quando o painel responde ao pedido (erro vazio = deu certo)
     function resposta(erro) {
         esperando = 0;
         clearTimeout(tempoEspera);
-        if (erro) FRUI.avisar(erro);
+        if (erro) { FRUI.avisar(erro); soltar(); if (!tocando) limparCentro(); }
         desenhar();
         desenharChamada(true);
     }
@@ -146,14 +156,14 @@ function criar(el, ctx) {
             nos.set(k.id, no);
         }
         const vez = v.atual === k.id;
-        const cls = ["mj-carta", k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado", vez ? "vez" : "", k.caido ? "caido" : "", k.fora ? "fora" : "", no.classList.contains("golpe") ? "golpe" : ""].filter(Boolean).join(" ");
+        const cls = ["mj-carta", k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado", vez ? "vez" : "", k.caido ? "caido" : "", k.morto ? "morto" : "", k.fora ? "fora" : "", no.classList.contains("golpe") ? "golpe" : "", no.classList.contains("ini-rola") ? "ini-rola" : ""].filter(Boolean).join(" ");
         if (no.className !== cls) no.className = cls;
         no.style.setProperty("--cor", k.cor || "");
         if (!k.cor) no.style.removeProperty("--cor");
-        no.setAttribute("aria-label", `${k.nome}, vida ${k.vidaPct}%${vez ? ", é a vez" : ""}`);
-        const [img, sobre] = no.firstChild.children, espera = v.fase === "iniciativa" && k.ini === null ? "girando…" : v.fase === "mao" && k.mao && !k.mao.pronto ? "escolhendo…" : k.fora ? "fora do ar" : k.caido ? "caiu" : "";
+        no.setAttribute("aria-label", `${k.nome}, ${k.morto ? "morto" : k.caido ? "nocauteado" : `vida ${k.vidaPct}%`}${vez ? ", é a vez" : ""}`);
+        const [img, sobre] = no.firstChild.children, espera = v.fase === "iniciativa" && k.ini === null ? "girando…" : v.fase === "mao" && k.mao && !k.mao.pronto ? "escolhendo…" : k.fora ? "fora do ar" : "";
         trocar(img, fotoHtml(k));
-        trocar(sobre, `${k.ini !== undefined && k.ini !== null ? `<em class="mj-ini" title="Iniciativa">${k.ini}</em>` : ""}${espera ? `<em class="mj-espera">${espera}</em>` : ""}${k.conds.length ? `<span class="mj-conds">${k.conds.map(x => `<i class="${x.bom ? "bom" : ""}">${esc(x.nome)}${x.rod ? ` (${x.rod})` : ""}</i>`).join("")}</span>` : ""}`);
+        trocar(sobre, `${k.ini !== undefined && k.ini !== null ? `<em class="mj-ini" title="Iniciativa">${k.ini}</em>` : ""}${espera ? `<em class="mj-espera">${espera}</em>` : ""}${k.caido ? `<em class="mj-queda">${k.morto ? "Morto" : "Nocauteado"}</em>` : ""}${k.conds.length ? `<span class="mj-conds">${k.conds.map(x => `<i class="${x.bom ? "bom" : ""}">${esc(x.nome)}${x.rod ? ` (${x.rod})` : ""}</i>`).join("")}</span>` : ""}`);
         const chave = [k.nome, k.vidaPct, k.vida, k.vidaMax, k.energia, k.energiaMax].join("|");
         if (no.__info !== chave) {
             no.__info = chave;
@@ -240,11 +250,12 @@ function criar(el, ctx) {
     /* ---------- desenho ---------- */
 
     function montar() {
+        const mais = ctx.mestre ? `<button type="button" class="mj-mais" data-mj="mais" title="Colocar uma carta na mesa">+ Carta</button>` : "";
         el.innerHTML = `<div class="mj"><div class="mj-topo"><div data-p="heroi"></div><div class="mj-situacao" data-p="situacao"></div><div class="mj-botoes" data-p="botoes"></div></div>
             <div data-p="ordem"></div><div data-p="respostas"></div>
             <div class="mj-mesa" data-p="mesa"><svg class="mj-fenda" viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true"><path class="halo" d="M22,0 L15,14 L25,30 L14,47 L24,62 L16,80 L21,100"/><path d="M22,0 L15,14 L25,30 L14,47 L24,62 L16,80 L21,100"/></svg>
-                <section class="mj-lado"><h3>Jogadores</h3><div class="mj-cartas" data-p="jog"></div></section>
-                <section class="mj-lado"><h3>NPCs e inimigos</h3><div class="mj-cartas" data-p="npc"></div></section>
+                <section class="mj-lado"><h3>Jogadores${mais}</h3><div class="mj-cartas" data-p="jog"></div></section>
+                <section class="mj-lado"><h3>${mais}NPCs e inimigos</h3><div class="mj-cartas" data-p="npc"></div></section>
                 <div class="mj-centro" data-p="centro" aria-live="polite"></div></div>
             <div data-p="mao"></div><div data-p="registro"></div></div>`;
         el.querySelectorAll("[data-p]").forEach(x => { partes[x.dataset.p] = x; });
@@ -265,7 +276,7 @@ function criar(el, ctx) {
             partes.situacao.insertAdjacentHTML("beforeend", barraPassa);
         }
         trocar(partes.botoes, `${minhaVez && eu.acoes ? `<button type="button" data-mj="passar"${esperando ? " disabled" : ""}>Passar a vez</button>` : ""}<button type="button" class="neutro btn-mini" data-mj="cheia">${document.body.classList.contains("mesa-cheia") ? "Sair da tela cheia" : "Tela cheia"}</button>`);
-        trocar(partes.ordem, turnos() ? `<ol class="mj-ordem">${v.cartas.map(k => `<li class="${k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado"}${k.id === v.atual ? " vez" : ""}${k.caido ? " caido" : ""}">${esc(k.nome)}</li>`).join("")}</ol>` : "");
+        trocar(partes.ordem, turnos() ? `<ol class="mj-ordem">${v.cartas.map(k => `<li class="${k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado"}${k.id === v.atual ? " vez" : ""}${k.caido ? " caido" : ""}${k.morto ? " morto" : ""}">${esc(k.nome)}</li>`).join("")}</ol>` : "");
         trocar(partes.respostas, respostasHtml());
         ladoDesenhar(partes.jog, v.cartas.filter(k => k.lado === "jogador"), "Ninguém conectado ainda.");
         ladoDesenhar(partes.npc, v.cartas.filter(k => k.lado !== "jogador"), "Ninguém deste lado por enquanto.");
@@ -277,19 +288,37 @@ function criar(el, ctx) {
 
     /* ---------- jogadas na tela ---------- */
 
-    function mostrarCentro(e, pronto) {
+    let pousarCentro = null, rolouEm = 0;
+    // O dado do centro começa a rolar no clique e pousa quando o resultado chega
+    function rolarCentro(de, titulo) {
         const c = partes.centro;
         if (!c) return;
-        const grau = e.critico ? "Crítico!" : e.desastre ? "Desastre" : e.sucesso === null || e.cura ? "" : e.tipo === "iniciativa" ? "" : e.sucesso ? (e.tipo === "pericia" || e.tipo === "bloqueio" ? "Passou" : "Acertou") : (e.tipo === "pericia" || e.tipo === "bloqueio" ? "Falhou" : "Errou");
-        const dado = e.total !== undefined;
-        c.innerHTML = `<div class="mj-jogada${e.critico ? " critico" : e.desastre ? " desastre" : ""}${pronto ? "" : " rolando"}">${dado ? `<div class="dado">${HEX}<b>${pronto ? e.total : "?"}</b></div>` : ""}<strong>${esc(nomeDe(e.de))}: ${esc(e.titulo)}</strong><span>${pronto ? esc([grau, e.d20 !== undefined ? `d20 [${e.dados.join(", ")}]${e.bonus === null ? "" : " " + FR.sinal(e.bonus)}` : "", e.detalhe].filter(Boolean).join(", ")) : "rolando…"}</span></div>`;
+        rolouEm = Date.now();
+        c.innerHTML = `<div class="mj-jogada rolando"><div class="dado">${HEX}<b></b></div><strong>${esc(nomeDe(de))}: ${esc(titulo)}</strong><span>rolando…</span></div>`;
+        pousarCentro = FRUI.tombarDado(c.querySelector(".dado"));
+    }
+    function limparCentro() { rolouEm = 0; pousarCentro = null; if (partes.centro) partes.centro.innerHTML = ""; }
+    function mostrarCentro(e) {
+        const c = partes.centro;
+        if (!c) return;
+        const passa = e.tipo === "pericia" || e.tipo === "bloqueio", grau = e.critico ? "Crítico!" : e.desastre ? "Desastre" : e.sucesso === null || e.cura ? "" : e.sucesso ? (passa ? "Passou" : "Acertou") : passa ? "Falhou" : "Errou";
+        const cls = `mj-jogada${e.critico ? " critico" : e.desastre ? " desastre" : ""}`, conta = [grau, e.d20 !== undefined ? `d20 [${e.dados.join(", ")}]${e.bonus === null ? "" : " " + FR.sinal(e.bonus)}` : "", e.detalhe].filter(Boolean).join(", ");
+        const j = c.querySelector(".mj-jogada.rolando");
+        if (j && pousarCentro && e.total !== undefined) {
+            j.className = cls;
+            j.querySelector("strong").textContent = `${nomeDe(e.de)}: ${e.titulo}`;
+            j.querySelector("span").textContent = conta;
+            pousarCentro(e.total);
+        } else c.innerHTML = `<div class="${cls}">${e.total !== undefined ? `<div class="dado">${HEX}<b>${e.total}</b></div>` : ""}<strong>${esc(nomeDe(e.de))}: ${esc(e.titulo)}</strong><span>${esc(conta)}</span></div>`;
+        pousarCentro = null;
+        rolouEm = 0;
     }
     function tocarFila() {
         if (tocando || !fila.length) return;
         const e = fila.shift();
         tocando = e;
         const revelar = () => {
-            mostrarCentro(e, true);
+            mostrarCentro(e);
             (e.alvos || []).forEach(a => {
                 const alvo = nos.get(a.id);
                 if (!alvo) return;
@@ -300,14 +329,32 @@ function criar(el, ctx) {
                 if (a.dano) { alvo.classList.add("golpe"); setTimeout(() => alvo.classList.remove("golpe"), 450); }
             });
         };
-        const rola = !parado() && e.d20 !== undefined;
-        if (rola) { mostrarCentro(e, false); setTimeout(revelar, 550); } else revelar();
+        let espera = 0;
+        if (!parado() && e.d20 !== undefined) {
+            if (!pousarCentro) rolarCentro(e.de, e.titulo);
+            espera = Math.max(80, 400 - (Date.now() - rolouEm)); // o tempo que o pedido levou para ir e voltar já conta
+            setTimeout(revelar, espera);
+        } else revelar();
         setTimeout(() => {
             tocando = false;
-            const c = partes.centro;
-            if (c && !fila.length) c.innerHTML = "";
+            if (!fila.length) limparCentro();
             tocarFila();
-        }, (rola ? 550 : 0) + (fila.length > 2 ? 800 : 1900));
+        }, espera + (fila.length ? 700 : 1500));
+    }
+    // Iniciativa: cada carta rola o próprio dado, todas quase juntas, em vez de uma fila no centro
+    function iniciativaNaCarta(e, i) {
+        const no = nos.get(e.de);
+        if (!no || parado()) return;
+        const d = document.createElement("span");
+        d.className = "mj-dadinho dado";
+        d.style.animationDelay = i * 60 + "ms";
+        d.innerHTML = `${HEX}<b></b>`;
+        no.querySelectorAll(".mj-dadinho").forEach(x => x.remove());
+        no.firstChild.appendChild(d);
+        no.classList.add("ini-rola");
+        const pousar = FRUI.tombarDado(d);
+        setTimeout(() => pousar(e.total), 420 + i * 60);
+        setTimeout(() => { d.remove(); no.classList.remove("ini-rola"); }, 1250 + i * 60);
     }
 
     /* ---------- escolher a ação ---------- */
@@ -316,7 +363,7 @@ function criar(el, ctx) {
     function abrirFolha(id) {
         const k = carta(id);
         if (!k) return;
-        if (v.fase === "iniciativa" || v.fase === "mao") { FRUI.avisar("Espere a ordem do combate ficar pronta."); return; }
+        if (!ctx.mestre && (v.fase === "iniciativa" || v.fase === "mao")) { FRUI.avisar("Espere a ordem do combate ficar pronta."); return; }
         const eu = minha();
         if (!ctx.mestre && !eu) { FRUI.avisar("Sua carta ainda não está neste combate. Peça para o mestre colocar."); return; }
         ui.alvo = id;
@@ -329,7 +376,7 @@ function criar(el, ctx) {
 
     // Por que esta ação não dá agora ("" = dá)
     function impedido(ator, execucao, custo) {
-        if (ator.caido) return "caído";
+        if (ator.caido) return ator.morto ? "quem morreu não age" : "nocauteado não age até receber uma cura";
         if (custo > ator.energia) return "falta energia";
         if (!turnos()) return "";
         if (execucao === "Reação") return ator.reacao ? "" : "reação já usada";
@@ -348,11 +395,11 @@ function criar(el, ctx) {
         let corpo = "";
         if (ui.multi) {
             const h = est.habilidades.find(x => x.nome === ui.multi.nome), ef = h ? C.efeitosDe(h, ui.multi.aprimorada) : { buffs: [], debuffs: [] }, soRuim = !!(ef.dano || ef.debuffs.length) && !(ef.cura || ef.buffs.length);
-            corpo = `<p class="nota" style="margin-top:0">${esc(ui.multi.nome)} pega vários alvos. Marque quem mais entra.</p><div class="mj-extras">${v.cartas.filter(k => !(soRuim && (k.caido || k.id === ator.id))).map(k => `<button type="button" class="mj-extra${ui.extras.indexOf(k.id) >= 0 ? " on" : ""}" data-mj="extra" data-id="${esc(k.id)}" aria-pressed="${ui.extras.indexOf(k.id) >= 0}">${esc(k.nome)}</button>`).join("")}</div>
+            corpo = `<p class="nota" style="margin-top:0">${esc(ui.multi.nome)} pega vários alvos. Marque quem mais entra.</p><div class="mj-extras">${v.cartas.filter(k => !k.morto && !(soRuim && k.id === ator.id)).map(k => `<button type="button" class="mj-extra${ui.extras.indexOf(k.id) >= 0 ? " on" : ""}" data-mj="extra" data-id="${esc(k.id)}" aria-pressed="${ui.extras.indexOf(k.id) >= 0}">${esc(k.nome)}</button>`).join("")}</div>
                 <div class="botoes"><button type="button" class="cheio" data-mj="multi-ok"${ui.extras.length && !esperando ? "" : " disabled"}>Rodar em ${ui.extras.length} ${ui.extras.length === 1 ? "alvo" : "alvos"}</button><button type="button" class="neutro" data-mj="multi-nao">Voltar</button></div>`;
         } else if (ui.aba === "ataque") {
             const arma = String(est.campos["arma-nome"] || "").trim() || "Ataque básico";
-            corpo = botao("atacar", "", `${esc(arma)} ${FR.sinal(cb.ataque)}`, `Dano ${esc(cb.danoTexto)}. Rola contra a defesa de ${esc(alvo.nome)}.`, !turnos() ? "o mestre precisa chamar a iniciativa" : si ? "escolha outra pessoa" : alvo.caido ? "esse alvo já caiu" : impedido(ator, "Padrão", 0), "ataque");
+            corpo = botao("atacar", "", `${esc(arma)} ${FR.sinal(cb.ataque)}`, `Dano ${esc(cb.danoTexto)}. Rola contra a defesa de ${esc(alvo.nome)}.`, !turnos() ? "o mestre precisa chamar a iniciativa" : si ? "escolha outra pessoa" : alvo.morto ? "esse alvo já morreu" : impedido(ator, "Padrão", 0), "ataque");
         } else if (ui.aba === "hab") {
             const mao = turnos() && ator.mao ? ator.mao.sorteadas.concat(ator.mao.escolhida || []) : null;
             const lista = C.habilidadesValidas(est).filter(x => !mao || mao.indexOf(x.h.nome) >= 0);
@@ -360,7 +407,7 @@ function criar(el, ctx) {
                 const um = (x, apr) => {
                     const custo = C.custoDe(h, FR.nivel(est), apr), tipo = C.tipoHabilidade(h, apr), e = C.efeitosDe(h, apr);
                     const leva = !!(e.dano || e.debuffs.length) && (contra || !(e.cura || e.buffs.length));
-                    const nao = leva && !turnos() ? "o mestre precisa chamar a iniciativa" : leva && si ? "escolha outra pessoa" : leva && alvo.caido ? "esse alvo já caiu" : impedido(ator, h.execucao, custo);
+                    const nao = alvo.morto ? "não funciona em quem já morreu" : leva && !turnos() ? "o mestre precisa chamar a iniciativa" : leva && si ? "escolha outra pessoa" : impedido(ator, h.execucao, custo);
                     return botao("hab", `data-n="${esc(h.nome)}"${apr ? ` data-apr="1"` : ""}`, `${esc(h.nome)}${apr ? " (aprimorada)" : ""} <em>${custo} de energia</em>`, esc(tagsHabilidade(h, apr)) + (x.descricao ? `<br>${esc(String(x.descricao).slice(0, 180))}` : ""), nao, tipo);
                 };
                 return um(h, false) + (h.ngc ? um(h.ngc, true) : "");
@@ -369,6 +416,9 @@ function criar(el, ctx) {
             const nao = impedido(ator, "Padrão", 0);
             corpo = `<p class="nota" style="margin-top:0">${nao ? esc(nao[0].toUpperCase() + nao.slice(1)) + "." : contra ? `${esc(alvo.nome)} resiste ao teste.` : "Teste aberto: o mestre diz o que acontece com o resultado."}</p><div class="mj-pericias">${FR.PERICIAS.map(p => `<button type="button" class="mj-per" data-mj="per" data-p="${p.chave}"${nao || esperando ? " disabled" : ""}>${p.nome}<b>${FR.sinal(FR.bonusPericia(est, p.chave))}</b></button>`).join("")}</div>`;
         }
+        const preparando = v.fase === "iniciativa" || v.fase === "mao"; // só o mestre abre a carta aqui, para tirar ou ver a ficha
+        if (preparando) corpo = `<p class="nota" style="margin-top:0">Para agir, espere a ordem do combate ficar pronta.</p>`;
+        const aviso = preparando || !alvo.caido ? "" : alvo.morto ? "Morto. Cura e habilidades não funcionam mais." : contra ? "Nocauteado. Qualquer dano agora mata." : "Nocauteado. Uma cura coloca de pé, e qualquer dano mata.";
         const aba = (id, rot) => `<button type="button" class="chip${ui.aba === id ? " ativo" : ""}" data-mj="aba" data-a="${id}">${rot}</button>`;
         const modo = (id, rot) => `<button type="button" class="chip${ui.modo === id ? " ativo" : ""}" data-mj="modo" data-m="${id}">${rot}</button>`;
         const topo = folha ? folha.querySelector(".mj-folha-corpo").scrollTop : 0;
@@ -380,11 +430,11 @@ function criar(el, ctx) {
             document.body.appendChild(folha);
         }
         folha.innerHTML = `<div class="mj-folha" role="dialog" aria-modal="true" aria-label="Ação em ${esc(alvo.nome)}">
-            <div class="mj-folha-topo"><div class="mj-foto">${fotoHtml(alvo)}</div><div><small>${si ? "Em si" : "Alvo"}</small><strong>${esc(alvo.nome)}</strong><span class="mj-barra vida"><i style="transform:scaleX(${alvo.vidaPct / 100})"></i></span></div><button type="button" class="botao-remover" data-mj="fechar" aria-label="Fechar">×</button></div>
-            ${ctx.mestre ? `<div class="mj-quem"><div class="field"><label>Quem age</label><select data-mj-campo="ator">${v.cartas.filter(k => !k.caido || k.id === ator.id).map(k => `<option value="${esc(k.id)}"${k.id === ator.id ? " selected" : ""}>${esc(k.nome)}</option>`).join("")}</select></div><button type="button" class="btn-mini neutro" data-mj="ficha">Abrir ficha do alvo</button></div>` : ""}
-            ${ui.multi ? "" : `<div class="mj-abas">${aba("ataque", "Atacar")}${aba("hab", "Habilidades")}${aba("pericia", "Perícias")}</div>`}
+            <div class="mj-folha-topo"><div class="mj-foto">${fotoHtml(alvo)}</div><div><small>${si ? "Em si" : "Alvo"}</small><strong>${esc(alvo.nome)}</strong><span class="mj-barra vida"><i style="transform:scaleX(${alvo.vidaPct / 100})"></i></span>${aviso ? `<span class="mj-aviso">${aviso}</span>` : ""}</div><button type="button" class="botao-remover" data-mj="fechar" aria-label="Fechar">×</button></div>
+            ${ctx.mestre ? `<div class="mj-quem">${preparando ? "" : `<div class="field"><label>Quem age</label><select data-mj-campo="ator">${v.cartas.filter(k => !k.caido || k.id === ator.id).map(k => `<option value="${esc(k.id)}"${k.id === ator.id ? " selected" : ""}>${esc(k.nome)}</option>`).join("")}</select></div>`}<button type="button" class="btn-mini neutro" data-mj="ficha">Abrir ficha</button>${ctx.podeTirar(alvo.id) ? `<button type="button" class="btn-mini mj-tirar" data-mj="tirar">Tirar da mesa</button>` : ""}</div>` : ""}
+            ${ui.multi || preparando ? "" : `<div class="mj-abas">${aba("ataque", "Atacar")}${aba("hab", "Habilidades")}${aba("pericia", "Perícias")}</div>`}
             <div class="mj-folha-corpo">${corpo}</div>
-            <div class="mj-rolagem">${modo("", "Normal")}${modo("vantagem", "Vantagem")}${modo("desvantagem", "Desvantagem")}<label>Bônus <input type="number" data-mj-campo="mod" value="${ui.mod}" min="-20" max="20"></label></div></div>`;
+            ${preparando ? "" : `<div class="mj-rolagem">${modo("", "Normal")}${modo("vantagem", "Vantagem")}${modo("desvantagem", "Desvantagem")}<label>Bônus <input type="number" data-mj-campo="mod" value="${ui.mod}" min="-20" max="20"></label></div>`}</div>`;
         folha.querySelector(".mj-folha-corpo").scrollTop = topo;
     }
 
@@ -398,7 +448,11 @@ function criar(el, ctx) {
     /* ---------- iniciativa e escolha da mão: aparece por cima de qualquer aba ---------- */
 
     function desenharChamada(forcar) {
-        const k = minha(), tipo = !k ? "" : v.fase === "iniciativa" && k.ini === null ? "ini" : v.fase === "mao" && k.mao && !k.mao.pronto ? "mao" : "";
+        const k = minha(), tipo = !k ? "" : v.fase === "iniciativa" && k.ini === null ? "ini" : (v.fase === "mao" || v.fase === "turnos") && k.mao && !k.mao.pronto ? "mao" : "";
+        // deixa o dado da iniciativa pousar e a quarta carta sair antes de trocar a tela
+        const falta = chamada ? segura - Date.now() : 0;
+        if (falta > 0) { clearTimeout(iniTimer); iniTimer = setTimeout(() => { if (v) desenharChamada(true); }, falta); return; }
+        if (tipo !== "ini") minhaIni = null;
         if (tipo === chamadaTipo && !forcar) return;
         if (tipo !== chamadaTipo) escolha = "";
         chamadaTipo = tipo;
@@ -411,18 +465,49 @@ function criar(el, ctx) {
         }
         const est = ctx.estado(k.id);
         if (tipo === "ini") {
-            chamada.innerHTML = `<div class="mj-convite" role="dialog" aria-modal="true" aria-label="Iniciativa"><h2>O combate vai começar</h2><p>O mestre chamou a iniciativa.</p><button type="button" class="mj-d20" data-mj="iniciativa"${esperando ? " disabled" : ""}><span class="dado${esperando ? " girando" : ""}">${HEX}<b>${esperando ? "…" : "20"}</b></span>Girar iniciativa ${FR.sinal(FR.combate(est).iniciativa)}</button></div>`;
+            chamada.innerHTML = `<div class="mj-convite" role="dialog" aria-modal="true" aria-label="Iniciativa"><h2>O combate vai começar</h2><p>O mestre chamou a iniciativa.</p><button type="button" class="mj-d20" data-mj="iniciativa"${esperando ? " disabled" : ""}><span class="dado">${HEX}<b>${minhaIni ? minhaIni.total : 20}</b></span><span class="mj-d20-texto">${minhaIni ? `Você tirou ${minhaIni.total}` : `Girar iniciativa ${FR.sinal(FR.combate(est).iniciativa)}`}</span></button></div>`;
             return;
         }
         const sorteadas = k.mao.sorteadas, todas = C.habilidadesValidas(est).map(x => x.h);
-        const quarta = `<h3>Agora escolha a quarta carta</h3><div class="mj-mao-cartas escolher">${todas.filter(h => sorteadas.indexOf(h.nome) < 0).map(h => cartaHab(est, h, escolha === h.nome ? "on" : "", `data-mj="carta" data-n="${esc(h.nome)}" aria-pressed="${escolha === h.nome}"`)).join("")}</div>
-            <button type="button" class="cheio" data-mj="levar"${escolha && !esperando ? "" : " disabled"}>${esperando ? "Enviando…" : "Levar para o combate"}</button>`;
+        const quarta = `<h3>${escolha ? `${esc(escolha)} vai com você` : "Clique na quarta carta para levar"}</h3><div class="mj-mao-cartas escolher${escolha ? " levou" : ""}">${todas.filter(h => sorteadas.indexOf(h.nome) < 0).map(h => cartaHab(est, h, escolha === h.nome ? "on" : "", `data-mj="carta" data-n="${esc(h.nome)}"${escolha ? " disabled" : ""}`)).join("")}</div>`;
         // o sorteio é desenhado uma vez só, senão a animação seria cortada no meio
         const aberta = chamada.querySelector(".mj-quarta");
         if (aberta) { aberta.innerHTML = quarta; return; }
-        chamada.innerHTML = `<div class="mj-convite larga" role="dialog" aria-modal="true" aria-label="Escolha das cartas"><h2>Sorteando sua mão</h2><p>3 cartas saem do seu baralho. A quarta é você quem escolhe.</p>
-            <div class="mj-sorteio sorteando">${sorteadas.map((n, i) => `<div class="mj-vira" style="--i:${i}"><div class="mj-costas">${COSTAS}</div>${cartaHab(est, todas.find(h => h.nome === n) || { nome: n }, "")}</div>`).join("")}<div class="mj-baralho" aria-hidden="true"><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i></div></div>
-            <div class="mj-quarta depois">${quarta}</div></div>`;
+        const quieto = parado();
+        chamada.innerHTML = `<div class="mj-convite larga" role="dialog" aria-modal="true" aria-label="Escolha das cartas"><h2>Sua mão</h2><p>Clique nas cartas para virar.</p>
+            <div class="mj-sorteio${quieto ? "" : " sorteando"}">${sorteadas.map((n, i) => `<div class="mj-vira${quieto ? " aberta" : ""}" style="--i:${i}">${cartaHab(est, todas.find(h => h.nome === n) || { nome: n }, "")}<button type="button" class="mj-costas" data-mj="virar" aria-label="Virar a carta ${i + 1}">${COSTAS}</button></div>`).join("")}${quieto ? "" : `<div class="mj-baralho" aria-hidden="true">${Array.from({ length: 8 }, (_, k) => `<i style="--k:${k}">${COSTAS}</i>`).join("")}</div>`}</div>
+            <div class="mj-quarta"${quieto ? "" : " hidden"}>${quarta}</div></div>`;
+        // quem não clicar vê as cartas virarem sozinhas, uma por uma
+        clearTimeout(viraTimer);
+        if (!quieto) viraTimer = setTimeout(virarProxima, 6000);
+    }
+    function virarProxima() {
+        const no = chamada && chamada.querySelector(".mj-vira:not(.aberta) .mj-costas");
+        if (no) virarCarta(no, 520);
+    }
+    function virarCarta(costas, depois) {
+        const no = costas.parentNode;
+        if (no.classList.contains("aberta")) return;
+        no.classList.add("aberta");
+        costas.tabIndex = -1;
+        clearTimeout(viraTimer);
+        if (chamada.querySelector(".mj-vira:not(.aberta)")) { viraTimer = setTimeout(virarProxima, depois || 4000); return; }
+        const quarta = chamada.querySelector(".mj-quarta");
+        setTimeout(() => { quarta.hidden = false; }, 650);
+    }
+
+    // O dado rola aqui na hora, sem esperar a resposta do painel, e o número vai junto no pedido
+    function girarMinha() {
+        if (esperando || minhaIni) return;
+        const d20 = 1 + Math.floor(Math.random() * 20), total = d20 + FR.combate(ctx.estado(ctx.meu())).iniciativa, quieto = parado();
+        const dado = chamada.querySelector(".dado"), texto = chamada.querySelector(".mj-d20-texto"), pousar = quieto ? x => { dado.querySelector("b").textContent = x; } : FRUI.tombarDado(dado);
+        const mostrar = () => { pousar(total); texto.textContent = `Você tirou ${total}`; };
+        minhaIni = { total };
+        segura = Date.now() + (quieto ? 700 : 1250);
+        chamada.querySelector(".mj-d20").disabled = true;
+        texto.textContent = "Rolando…";
+        if (quieto) mostrar(); else setTimeout(mostrar, 430);
+        pedir({ tipo: "iniciativa", de: ctx.meu(), d20 });
     }
 
     /* ---------- cliques ---------- */
@@ -441,6 +526,8 @@ function criar(el, ctx) {
         else if (d.mj === "aba") { ui.aba = d.a; desenharFolha(); }
         else if (d.mj === "modo") { ui.modo = d.m; desenharFolha(); }
         else if (d.mj === "ficha") { const id = ui.alvo; fecharFolha(); ctx.abrir(id); }
+        else if (d.mj === "tirar") { const id = ui.alvo; fecharFolha(); ctx.tirar(id); }
+        else if (d.mj === "mais") ctx.adicionar();
         else if (d.mj === "atacar") agir({ acao: "ataque" });
         else if (d.mj === "per") agir({ acao: "pericia", pericia: d.p });
         else if (d.mj === "hab") {
@@ -454,9 +541,9 @@ function criar(el, ctx) {
         else if (d.mj === "passar") pedir({ tipo: "passar", de: v.atual });
         else if (d.mj === "responder") pedir({ tipo: "responder", de: d.id, resposta: d.r, evento: d.ev });
         else if (d.mj === "dispensar") pedir({ tipo: "dispensar", de: d.id });
-        else if (d.mj === "iniciativa") pedir({ tipo: "iniciativa", de: ctx.meu() });
-        else if (d.mj === "carta") { escolha = d.n; desenharChamada(true); }
-        else if (d.mj === "levar") pedir({ tipo: "carta", de: ctx.meu(), nome: escolha });
+        else if (d.mj === "iniciativa") girarMinha();
+        else if (d.mj === "virar") virarCarta(b);
+        else if (d.mj === "carta") { if (esperando || escolha) return; escolha = d.n; desenharChamada(true); segura = Date.now() + 600; pedir({ tipo: "carta", de: ctx.meu(), nome: escolha }); }
         else if (d.mj === "cheia") { document.body.classList.toggle("mesa-cheia"); desenhar(); }
     }
     el.addEventListener("click", clique);
@@ -484,9 +571,11 @@ function criar(el, ctx) {
         vistos = ids;
         v = nova;
         desenhar();
-        if (folha) { if (ui.alvo && carta(ui.alvo) && v.fase !== "iniciativa" && v.fase !== "mao") desenharFolha(); else fecharFolha(); }
+        if (folha) { if (ui.alvo && carta(ui.alvo) && (ctx.mestre || v.fase !== "iniciativa" && v.fase !== "mao")) desenharFolha(); else fecharFolha(); }
         desenharChamada(false);
-        fila = fila.concat(novas).slice(-8);
+        const inis = novas.filter(e => e.tipo === "iniciativa");
+        inis.forEach(iniciativaNaCarta);
+        fila = fila.concat(novas.filter(e => e.tipo !== "iniciativa")).slice(-8);
         tocarFila();
         const vez = turnos() && !ctx.mestre && v.atual === ctx.meu() ? v.cid + v.turno : "";
         if (vez && vez !== turnoVisto && !primeira) { FRUI.avisar("É a sua vez!"); if (navigator.vibrate) { try { navigator.vibrate(120); } catch (err) { /* sem problema */ } } }

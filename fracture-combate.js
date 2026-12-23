@@ -13,7 +13,7 @@ const FASES = ["livre", "iniciativa", "mao", "turnos"];
 const MAO_SORTEADAS = 3, MAO_TOTAL = 4;
 const MAX_EVENTOS = 14;
 
-function novo() { return { fase: "livre", cid: "", rodada: 1, turno: 0, atual: "", itens: [], eventos: [], serie: 0 }; }
+function novo() { return { sairam: [], fase: "livre", cid: "", rodada: 1, turno: 0, atual: "", itens: [], eventos: [], serie: 0 }; }
 
 function item(c, id) { return c.itens.find(i => i.id === id) || null; }
 
@@ -199,6 +199,7 @@ function entrar(c, m, id, rng) {
     if (item(c, id) || !m.achar(id)) return;
     const f = m.achar(id), it = criarItem(id);
     c.itens.push(it);
+    c.sairam = (c.sairam || []).filter(x => x !== id);
     if (c.fase === "iniciativa" && f.online) return;
     girarIniciativa(c, m, id, rng);
     if (f.online && c.fase !== "iniciativa") it.mao = sortearMao(f, rng);
@@ -207,20 +208,22 @@ function entrar(c, m, id, rng) {
 function sair(c, m, id) {
     if (c.fase === "turnos" && c.atual === id && c.itens.length > 1) passar(c, m, 1);
     c.itens = c.itens.filter(i => i.id !== id);
+    if (c.fase === "turnos") c.sairam = (c.sairam || []).filter(x => x !== id).concat(id); // saiu antes do fim, mas lutou: recupera junto com os outros
     if (c.atual === id) c.atual = c.itens.length ? c.itens[0].id : "";
     if (!c.itens.length) encerrar(c, m); else avancarFase(c, m, false);
 }
-// Depois da luta, os jogadores recuperam toda a vida, a energia e o ímpeto. Combate cancelado antes do primeiro turno não conta.
+// Depois da luta, os jogadores recuperam toda a vida, a energia e o ímpeto. Quem morreu fica como está. Combate cancelado antes do primeiro turno não conta.
 function encerrar(c, m) {
     if (c.fase === "turnos") {
-        const alvos = [];
-        c.itens.forEach(i => {
-            const f = m.achar(i.id);
+        const alvos = [], mortos = [];
+        c.itens.map(i => i.id).concat(c.sairam || []).forEach(id => {
+            const f = m.achar(id);
             if (!f || f.lado !== "jogador") return;
+            if (f.vida < 0) { mortos.push(f.nome); return; }
             if (f.vida < f.vidaMax) alvos.push({ id: f.id, ok: true, cura: f.vidaMax - f.vida });
             m.mudar(f.id, { vida: f.vidaMax, energia: f.energiaMax, impetoGasto: 0 });
         });
-        registrar(c, { de: "", tipo: "aviso", titulo: "Fim do combate", alvos, texto: "Fim do combate. Os jogadores recuperaram toda a vida, a energia e o ímpeto." });
+        registrar(c, { de: "", tipo: "aviso", titulo: "Fim do combate", alvos, texto: "Fim do combate. Os jogadores recuperaram toda a vida, a energia e o ímpeto." + (mortos.length ? ` Menos quem morreu: ${mortos.join(", ")}.` : "") });
     }
     const s = c.serie, ev = c.eventos; Object.assign(c, novo(), { serie: s, eventos: ev });
 }
@@ -248,8 +251,8 @@ function comecarTurno(c, m) {
     }
     if (it.conds.some(x => x.id === "sangrando")) {
         const dano = Math.max(2, Math.ceil(f.vidaMax * 0.05));
-        m.mudar(f.id, { vida: Math.max(0, f.vida - dano) });
-        registrar(c, { de: f.id, tipo: "aviso", titulo: "Sangramento", alvos: [{ id: f.id, ok: true, dano }], texto: `${f.nome} perdeu ${dano} de vida por sangramento.` });
+        m.mudar(f.id, { vida: f.vida - dano });
+        registrar(c, { de: f.id, tipo: "aviso", titulo: "Sangramento", alvos: [{ id: f.id, ok: true, dano }], texto: `${f.nome} perdeu ${dano} de vida por sangramento${queda(f.vida - dano)}.` });
     }
 }
 
@@ -306,6 +309,9 @@ function custoDoTurno(c, it, execucao) {
     return "";
 }
 
+// O que contar quando a vida chega em 0 (nocauteado) ou passa de 0 (morto)
+function queda(vida) { return vida > 0 ? "" : vida === 0 ? " e ficou nocauteado" : " e morreu"; }
+
 // Aplica um golpe (dano) nos alvos que o total alcança. Serve para ataque, habilidade, ímpeto e contra-ataque.
 function resolverGolpe(c, m, ev, ids, pegar) {
     const quem = pegar || (id => item(c, id)), it = quem(ev.de);
@@ -322,9 +328,9 @@ function resolverGolpe(c, m, ev, ids, pegar) {
             reg.dano = Math.max(1, Math.ceil((ev.golpe.rolado + somaCond(it, "danoMais")) * fatorDano(it) * (ev.critico ? 1.5 : 1)));
             reg.antes = f.vida;
             reg.escudo = gastarVidaExtra(ia, reg);
-            const vida = Math.max(0, f.vida - (reg.dano - reg.escudo));
+            const vida = f.vida - (reg.dano - reg.escudo); // o que passa de 0 conta: abaixo de 0 é morte
             m.mudar(id, { vida });
-            reg.caiu = vida <= 0;
+            reg.caiu = vida < f.vida ? FR.estadoVida(vida) : "";
         }
         if (ok && ev.conds && !reg.caiu) {
             const pegam = ev.conds.filter(x => !(ia.firme && info(x).perdeAcao));
@@ -369,7 +375,7 @@ function ajudar(c, m, ev, id, e, ia) {
 function contar(c, m, ev) {
     const nome = id => (m.achar(id) || { nome: "?" }).nome;
     const lista = ev.alvos.map(a => {
-        const extra = [a.dano ? `${a.dano} de dano${a.escudo ? ` (${a.escudo} na vida extra)` : ""}` : "", a.cura !== undefined ? `+${a.cura} de vida` : "", a.cond || "", a.caiu ? "caiu" : ""].filter(Boolean).join(", ");
+        const extra = [a.dano ? `${a.dano} de dano${a.escudo ? ` (${a.escudo} na vida extra)` : ""}` : "", a.cura !== undefined ? `+${a.cura} de vida` : "", a.cond || "", a.caiu === "Morto" ? "morreu" : a.caiu ? "ficou nocauteado" : ""].filter(Boolean).join(", ");
         const contraPericia = ev.testa && PERICIAS_ATAQUE.indexOf(ev.testa) < 0 && ev.sucesso !== null;
         if (contraPericia && !a.ok) return `${nome(a.id)} resistiu`;
         if (contraPericia && !extra) return `${nome(a.id)} não resistiu`;
@@ -389,11 +395,11 @@ function agir(c, m, de, p, rng) {
     const gastar = execucao => livre ? "" : custoDoTurno(c, it, execucao);
     const it = pegar(de), f = m.achar(de);
     if (!it || !f) return { erro: "Você não está neste combate." };
-    if (f.vida <= 0) return { erro: "Você está caído e não pode agir." };
+    if (f.vida <= 0) return { erro: f.vida < 0 ? "Quem morreu não pode agir." : "Quem está nocauteado não pode agir até receber uma cura." };
     const alvos = [...new Set(p.alvos || [])].filter(id => pegar(id) && m.achar(id));
     if (!alvos.length) return { erro: "Escolha um alvo." };
     const cb = FR.combate(f.estado), modo = p.modo === "vantagem" || p.modo === "desvantagem" ? p.modo : "", mod = FR.clamp(num(p.mod, 0), -20, 20);
-    const caidos = ids => ids.some(id => m.achar(id).vida <= 0);
+    const mortos = ids => ids.some(id => m.achar(id).vida < 0);
     const base = { de, alvos: [], modo, critico: false, desastre: false, sucesso: null };
     const rolar = bonus => { const r = FR.rolarTeste(bonus, modo, null, rng); return { d20: r.d20, dados: r.dados, bonus: r.bonus, total: r.total, critico: r.critico, desastre: r.desastre }; };
 
@@ -402,7 +408,7 @@ function agir(c, m, de, p, rng) {
     if (p.tipo === "ataque") {
         if (livre) return { erro: "Para atacar, o mestre precisa chamar a iniciativa." };
         if (alvos[0] === de) return { erro: "Escolha outra pessoa para atacar." };
-        if (caidos(alvos.slice(0, 1))) return { erro: "Esse alvo já caiu." };
+        if (mortos(alvos.slice(0, 1))) return { erro: "Esse alvo já morreu." };
         const falta = gastar("Padrão");
         if (falta) return { erro: falta };
         const ev = Object.assign(base, { tipo: "ataque", titulo: String(f.estado.campos["arma-nome"] || "").trim() || "Ataque básico", golpe: { arma: true } }, rolar(cb.ataque + somaCond(it, "atq") + mod));
@@ -441,7 +447,7 @@ function agir(c, m, de, p, rng) {
         if (custo > f.energia) return { erro: `Falta energia: custa ${custo} e você tem ${f.energia}.` };
         if (livre && fere && levam.length) return { erro: "Para usar isso em alguém, o mestre precisa chamar a iniciativa." };
         if (levam.indexOf(de) >= 0) return { erro: "Escolha outra pessoa como alvo." };
-        if (caidos(levam)) return { erro: "Um dos alvos já caiu." };
+        if (mortos(alvos)) return { erro: "Habilidade não funciona em quem já morreu. Só o mestre pode trazer de volta." };
         const falta = gastar(h.execucao || "Padrão");
         if (falta) return { erro: falta };
         if (custo) m.mudar(de, { energia: f.energia - custo });
@@ -478,7 +484,7 @@ function respostas(c, m, id) {
         const a = e.alvos.find(x => x.id === id);
         if (!a || e.de === id || !it.reacao) return;
         if ((e.naoQuer || []).indexOf(id) >= 0) return;
-        if (a.ok && a.dano && !a.bloqueio) saida.push({ tipo: "bloquear", evento: e.id }, { tipo: "desviar", evento: e.id });
+        if (a.ok && a.dano && a.antes > 0 && !a.bloqueio) saida.push({ tipo: "bloquear", evento: e.id }, { tipo: "desviar", evento: e.id });
         if (!a.ok && a.margem <= -5 && f.vida > 0 && (m.achar(e.de) || {}).vida > 0) saida.push({ tipo: "contra", evento: e.id });
     });
     return saida;
@@ -514,7 +520,7 @@ function responder(c, m, id, tipo, evId, rng) {
             n.texto = `${f.nome} usou ímpeto em ${ev.titulo} e tirou ${n.total}: ${n.sucesso ? "passou" : "falhou"}.`;
         } else {
             if (n.golpe) n.golpe = Object.assign({}, n.golpe);
-            resolverGolpe(c, m, n, ev.alvos.map(a => a.id).filter(x => (m.achar(x) || {}).vida > 0));
+            resolverGolpe(c, m, n, ev.alvos.map(a => a.id).filter(x => (m.achar(x) || {}).vida >= 0));
             contar(c, m, n);
         }
         return { evento: registrar(c, n) };
@@ -526,17 +532,19 @@ function responder(c, m, id, tipo, evId, rng) {
         const a = ev.alvos.find(x => x.id === id);
         a.bloqueio = true;
         const r = FR.rolarTeste((foge ? FR.bonusPericia(f.estado, "reflexo") + DESVIAR : cb.bloqueio) + somaTestes(it), "", ev.total, rng);
+        let vida = f.vida;
         const n = { de: id, tipo: "bloqueio", titulo: foge ? "Desvio" : "Bloqueio", d20: r.d20, dados: r.dados, bonus: r.bonus, total: r.total, critico: r.critico, desastre: r.desastre, sucesso: r.sucesso, alvos: [{ id, ok: r.sucesso }] };
         if (r.sucesso) {
             // refaz a conta do golpe com metade do dano (ou nenhum), sem perder o que mudou na vida depois dele
             const escudo = a.escudo || 0, leva = foge ? 0 : Math.ceil(a.dano / 2), noEscudo = Math.min(escudo, leva);
-            const depois = Math.max(0, a.antes - (a.dano - escudo)), certo = Math.max(0, a.antes - (leva - noEscudo));
+            const volta = (a.dano - escudo) - (leva - noEscudo);
             if (escudo > noEscudo) devolverVidaExtra(it, a, escudo - noEscudo);
-            n.alvos[0].cura = certo - depois;
-            m.mudar(id, { vida: Math.min(f.vidaMax, f.vida + certo - depois) });
+            n.alvos[0].cura = volta;
+            vida = Math.min(f.vidaMax, f.vida + volta);
+            m.mudar(id, { vida });
         }
         if (r.sucesso && foge && a.condIds) it.conds = it.conds.filter(x => a.condIds.indexOf(x.id) < 0);
-        n.texto = r.sucesso ? (foge ? `${f.nome} desviou e não levou nada.` : `${f.nome} bloqueou e levou só metade do dano.`) : `${f.nome} tentou ${tipo} e não conseguiu.`;
+        n.texto = r.sucesso ? (foge ? `${f.nome} desviou e não levou nada${queda(vida)}.` : `${f.nome} bloqueou e levou só metade do dano${queda(vida)}.`) : `${f.nome} tentou ${tipo} e não conseguiu.`;
         return { evento: registrar(c, n) };
     }
     const r = FR.rolarTeste(cb.ataque + somaCond(it, "atq"), "", null, rng);
@@ -555,7 +563,7 @@ function vista(c, m, cena, tudo) {
     const cartas = ids.map(id => {
         const f = m.achar(id), it = item(c, id);
         if (!f) return null;
-        const k = { id, dono: f.dono || "", nome: f.nome, sub: f.sub || "", lado: f.lado, inimigo: f.inimigo, foto: !!f.foto, cor: f.cor || "", vidaPct: f.vida <= 0 ? 0 : Math.max(1, Math.round(f.vida / f.vidaMax * 100)), caido: f.vida <= 0, conds: it ? it.conds.map(x => { const k = info(x); return { nome: k.nome, bom: !!k.bom, rod: x.rod }; }) : [], fora: f.lado === "jogador" && !!f.dono && !f.online };
+        const k = { id, dono: f.dono || "", nome: f.nome, sub: f.sub || "", lado: f.lado, inimigo: f.inimigo, foto: !!f.foto, cor: f.cor || "", vidaPct: f.vida <= 0 ? 0 : Math.max(1, Math.round(f.vida / f.vidaMax * 100)), caido: f.vida <= 0, morto: f.vida < 0, conds: it ? it.conds.map(x => { const k = info(x); return { nome: k.nome, bom: !!k.bom, rod: x.rod }; }) : [], fora: f.lado === "jogador" && !!f.dono && !f.online };
         if (!f.inimigo || tudo) Object.assign(k, { vida: f.vida, vidaMax: f.vidaMax, energia: f.energia, energiaMax: f.energiaMax });
         if (it) {
             k.ini = it.ini;
@@ -567,7 +575,7 @@ function vista(c, m, cena, tudo) {
     const eventos = c.eventos.slice(0, 8).map(e => ({
         id: e.id, de: e.de, tipo: e.tipo, titulo: e.titulo, texto: e.texto, d20: e.d20, dados: e.dados, bonus: segredo(e) ? null : e.bonus, total: e.total,
         critico: !!e.critico, desastre: !!e.desastre, sucesso: e.sucesso === undefined ? null : e.sucesso, detalhe: segredo(e) ? "" : e.golpe && e.golpe.detalhe ? e.golpe.detalhe : e.detalheCura || "",
-        alvos: e.alvos.map(a => ({ id: a.id, ok: a.ok, dano: a.dano || 0, cura: a.cura || 0, cond: a.cond || "", caiu: !!a.caiu }))
+        alvos: e.alvos.map(a => ({ id: a.id, ok: a.ok, dano: a.dano || 0, cura: a.cura || 0, cond: a.cond || "", caiu: a.caiu || "" }))
     }));
     return { fase: c.fase, cid: c.cid, rodada: c.rodada, turno: c.turno, atual: c.fase === "turnos" ? c.atual : "", passa: m.auto === false ? null : passagem(c, m), cartas, eventos };
 }
@@ -583,6 +591,7 @@ function normalizar(d, ids) {
         mao: i.mao && Array.isArray(i.mao.sorteadas) ? { sorteadas: i.mao.sorteadas.map(String), escolhida: String(i.mao.escolhida || ""), pronto: !!i.mao.pronto, faltam: num(i.mao.faltam, 0) } : null
     }));
     if (!c.itens.length) return c;
+    c.sairam = (Array.isArray(d.sairam) ? d.sairam : []).filter(id => ids.has(id));
     c.fase = FASES.indexOf(d.fase) > 0 ? d.fase : "turnos";
     c.cid = String(d.cid || Date.now().toString(36));
     c.rodada = Math.max(1, num(d.rodada, 1));

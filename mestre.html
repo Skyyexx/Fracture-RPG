@@ -271,7 +271,7 @@ function resumo(f) {
     return {
         nome: c.nome.trim() || f.rotulo || "Sem nome", apelido: c.apelido.trim(), nivel: FR.nivel(f.estado), cb,
         vidaMax: cb.vidaMax, energiaMax: cb.energiaMax,
-        vidaAtual: c.vidaAtual === "" ? cb.vidaMax : clamp(num(c.vidaAtual, cb.vidaMax), 0, cb.vidaMax),
+        vidaAtual: c.vidaAtual === "" ? cb.vidaMax : clamp(num(c.vidaAtual, cb.vidaMax), FR.VIDA_MINIMA, cb.vidaMax),
         energiaAtual: c.energiaAtual === "" ? cb.energiaMax : clamp(num(c.energiaAtual, cb.energiaMax), 0, cb.energiaMax),
         bounty: c.bounty.trim(), foto: fotoValida(f.estado.foto)
     };
@@ -280,7 +280,7 @@ function resumo(f) {
 function setRecurso(f, rec, valor) {
     const r = resumo(f);
     const max = rec === "vida" ? r.vidaMax : r.energiaMax;
-    f.estado.campos[rec === "vida" ? "vidaAtual" : "energiaAtual"] = String(clamp(num(valor, 0), 0, max));
+    f.estado.campos[rec === "vida" ? "vidaAtual" : "energiaAtual"] = String(clamp(num(valor, 0), rec === "vida" ? FR.VIDA_MINIMA : 0, max));
 }
 
 function proximoNome(nome) {
@@ -358,7 +358,7 @@ function receberRolagens(docId, d) {
 function recursoHtml(f, rec, rotulo, atual, max) {
     const pct = max > 0 ? clamp(atual / max * 100, 0, 100) : 0;
     const botoes = [-5, -1, 1, 5].map(d => `<button type="button" class="btn-mini neutro" data-action="ajuste" data-rec="${rec}" data-delta="${d}" data-id="${esc(f.id)}">${d > 0 ? "+" : "−"}${Math.abs(d)}</button>`).join("");
-    return `<div><div class="recurso-linha"><span class="rotulo">${rotulo}</span><input type="number" class="num" data-action="set-${rec}" data-id="${esc(f.id)}" value="${atual}" min="0" max="${max}" aria-label="${rotulo}"><span class="max">/ ${max}</span><div class="ajustes">${botoes}</div></div>
+    return `<div><div class="recurso-linha"><span class="rotulo">${rotulo}</span><input type="number" class="num" data-action="set-${rec}" data-id="${esc(f.id)}" value="${atual}"${rec === "vida" ? "" : ` min="0"`} max="${max}" aria-label="${rotulo}"><span class="max">/ ${max}</span>${rec === "vida" && atual <= 0 ? `<b class="vida-estado${atual < 0 ? " morto" : ""}">${FR.estadoVida(atual)}</b>` : ""}<div class="ajustes">${botoes}</div></div>
         <div class="bar"><div class="fill ${rec === "energia" ? "energia" : ""}" style="width:${pct}%"></div></div></div>`;
 }
 function recursosInner(f) {
@@ -372,11 +372,11 @@ function statsHtml(f, cb) {
 }
 
 function cardHtml(f) {
-    const r = resumo(f), caido = r.vidaAtual === 0, id = esc(f.id), pat = f.estado.campos.patente;
-    const sub = [`Level ${r.nivel}`, pat !== "normal" ? r.cb.patente.nome : "", r.apelido, r.bounty ? `bounty ${r.bounty}` : "", caido ? "caído" : "", f.nuvemId ? "ao vivo" : ""].filter(Boolean).join(", ");
+    const r = resumo(f), queda = FR.estadoVida(r.vidaAtual), id = esc(f.id), pat = f.estado.campos.patente;
+    const sub = [`Level ${r.nivel}`, pat !== "normal" ? r.cb.patente.nome : "", r.apelido, r.bounty ? `bounty ${r.bounty}` : "", f.nuvemId ? "ao vivo" : ""].filter(Boolean).join(", ");
     const grupos = `<option value="">Sem grupo</option>` + dados.grupos.map(g => `<option value="${esc(g.id)}"${f.grupoId === g.id ? " selected" : ""}>${esc(g.nome)}</option>`).join("");
     return `
-        <article class="card ${f.tipo}${caido ? " caido" : ""}" data-id="${id}">
+        <article class="card ${f.tipo}${queda ? " caido" : ""}${queda === "Morto" ? " morto" : ""}" data-id="${id}">
             <div class="card-topo"><span class="alca" draggable="true" data-drag="${id}" title="Arraste para um grupo">⠿</span>${fotoMini(r)}
                 <div class="card-titulo"><strong title="${esc(r.nome)}">${esc(r.nome)}</strong><span class="small">${esc(sub)}</span></div>
                 <button type="button" class="badge" data-action="alternar-tipo" data-id="${id}" title="Clique para trocar">${TIPOS[f.tipo]}</button></div>
@@ -1249,9 +1249,9 @@ function executar(p) {
     const c = dados.combate, alvos = (Array.isArray(p.alvos) ? p.alvos : []).map(String).filter(id => idsNaMesa().indexOf(id) >= 0);
     let r = { erro: "Pedido desconhecido." };
     if (p.tipo === "iniciativa") {
-        r = c.fase === "iniciativa" ? FRCombate.girarIniciativa(c, mundo, p.de) : { erro: "A iniciativa já passou." };
+        r = c.fase === "iniciativa" ? FRCombate.girarIniciativa(c, mundo, p.de, p.d20 >= 1 && p.d20 <= 20 ? () => (Math.floor(p.d20) - 0.5) / 20 : undefined) : { erro: "A iniciativa já passou." };
         FRCombate.avancarFase(c, mundo, false);
-    } else if (p.tipo === "carta") r = c.fase === "mao" ? FRCombate.escolherCarta(c, mundo, p.de, txt(p.nome)) : { erro: "A escolha das cartas já passou." };
+    } else if (p.tipo === "carta") r = c.fase === "mao" || c.fase === "turnos" ? FRCombate.escolherCarta(c, mundo, p.de, txt(p.nome)) : { erro: "A escolha das cartas já passou." };
     else if (p.tipo === "passar") { if (c.fase === "turnos" && c.atual === p.de) { passarTurno(1); r = {}; } else r = { erro: "O turno já passou." }; }
     else if (p.tipo === "dispensar") r = FRCombate.dispensar(c, mundo, p.de);
     else if (p.tipo === "responder") r = FRCombate.responder(c, mundo, p.de, p.resposta, p.evento);
@@ -1319,6 +1319,9 @@ const mesaTela = FRMesa.criar($("mesaJogo"), {
     estado: id => (achar(id) || {}).estado,
     foto: id => { const f = achar(id); return f ? fotoValida(f.estado.foto) : ""; },
     abrir: id => abrirFicha(id),
+    adicionar: () => abrirConvocar(),
+    tirar: id => tirarDaMesa(id),
+    podeTirar: id => podeTirar(id),
     pedir: p => { const r = executar(p); if (r.erro) msg(r.erro); jogoMudou(); }
 });
 
@@ -1418,20 +1421,89 @@ function preparoHtml() {
 }
 
 function controleHtml() {
-    const c = dados.combate, fora = dados.fichas.filter(f => !FRCombate.item(c, f.id));
+    const c = dados.combate;
     const linhas = c.itens.map(i => {
         const f = achar(i.id), r = resumo(f), id = esc(i.id), extra = FRCombate.somaCond(i, "def"), falta = i.mao && i.mao.faltam ? `. Só ${FRCombate.MAO_TOTAL - i.mao.faltam} ${FRCombate.MAO_TOTAL - i.mao.faltam === 1 ? "habilidade" : "habilidades"} na ficha` : "";
-        return `<div class="turno ${f.tipo}${i.id === c.atual && c.fase === "turnos" ? " atual" : ""}${r.vidaAtual === 0 ? " caido" : ""}">
+        return `<div class="turno ${f.tipo}${i.id === c.atual && c.fase === "turnos" ? " atual" : ""}${r.vidaAtual <= 0 ? " caido" : ""}${r.vidaAtual < 0 ? " morto" : ""}">
             <input type="number" data-ini="${id}" value="${i.ini === null ? "" : i.ini}" placeholder="?" aria-label="Iniciativa de ${esc(r.nome)}">
-            <div><strong>${esc(r.nome)}</strong><span class="small">Defesa ${r.cb.defesa + extra}${extra ? ` (${FR.sinal(extra)})` : ""}, ataque ${FR.sinal(r.cb.ataque + FRCombate.somaCond(i, "atq"))}${r.cb.acoes > 1 ? `, ${r.cb.acoes} ações` : ""}, energia ${r.energiaAtual}${falta}</span></div>
+            <div><strong>${esc(r.nome)}${r.vidaAtual > 0 ? "" : ` <b class="vida-estado">${FR.estadoVida(r.vidaAtual)}</b>`}</strong><span class="small">Defesa ${r.cb.defesa + extra}${extra ? ` (${FR.sinal(extra)})` : ""}, ataque ${FR.sinal(r.cb.ataque + FRCombate.somaCond(i, "atq"))}${r.cb.acoes > 1 ? `, ${r.cb.acoes} ações` : ""}, energia ${r.energiaAtual}${falta}</span></div>
             <div class="t-vida"><div class="recurso-linha"><input type="number" class="num" data-action="set-vida" data-id="${id}" value="${r.vidaAtual}" aria-label="Vida de ${esc(r.nome)}"><span class="max">/ ${r.vidaMax}</span><div class="ajustes">${[-5, -1, 1, 5].map(d => `<button type="button" class="btn-mini neutro" data-action="ajuste" data-rec="vida" data-delta="${d}" data-id="${id}">${d > 0 ? "+" : "−"}${Math.abs(d)}</button>`).join("")}</div></div><div class="bar"><div class="fill" style="width:${r.vidaAtual / r.vidaMax * 100}%"></div></div></div>
             <div class="conds">${i.conds.map(x => { const k = FRCombate.info(x); return `<button type="button" class="cond${k.bom ? " bom" : ""}" data-action="cb-cond-rm" data-id="${id}" data-c="${x.id}" title="${esc(k.efeito)} Clique para tirar.">${k.nome}${x.rod ? ` ${x.rod}` : ""} ×</button>`; }).join("")}<select data-cond="${id}" aria-label="Adicionar condição"><option value="">+ Condição</option>${FR.CONDICOES.map(k => `<option value="${k.id}">${k.nome}</option>`).join("")}</select></div>
             <button type="button" class="botao-remover" data-action="cb-sair" data-id="${id}" title="Tirar do combate" aria-label="Tirar do combate">×</button></div>`;
     }).join("");
     const passos = c.fase === "iniciativa" ? `<button type="button" class="cheio" data-action="cb-forcar">Girar por quem falta</button>` : c.fase === "mao" ? `<button type="button" class="cheio" data-action="cb-forcar">Começar sem esperar</button>` : `<button type="button" class="neutro" data-action="cb-voltar">Voltar turno</button><button type="button" class="cheio" data-action="cb-proximo">Próximo turno</button>`;
     return `<div class="barra-acoes" style="margin-top: 16px;"><span class="rodada">${c.fase === "turnos" ? `Rodada ${c.rodada}` : c.fase === "mao" ? "Escolha das cartas" : "Iniciativa"}</span><span class="espaco"></span>${passos}<button type="button" class="neutro" data-action="cb-auto" aria-pressed="${dados.autoTurno}" title="Depois da ação, passa para a próxima pessoa sozinho">Passar sozinho: ${dados.autoTurno ? "ligado" : "desligado"}</button><button type="button" class="neutro" data-action="cb-fim">Encerrar combate</button></div>
-        <div>${linhas}</div>
-        ${fora.length ? `<div class="barra-acoes" style="margin-top: 14px;"><select id="cbEntrar" style="width: auto;" aria-label="Quem entra">${fora.map(f => `<option value="${esc(f.id)}">${esc(resumo(f).nome)}</option>`).join("")}</select><button type="button" class="neutro" data-action="cb-entrar">Colocar no combate</button></div>` : ""}`;
+        <div>${linhas}</div>`;
+}
+
+/* ---------- Colocar e tirar cartas da mesa ---------- */
+
+let convocar = null; // janela aberta pelo + Carta
+const convocarUI = { modelo: "nativo", nivel: 0, qtd: 1, tipo: "inimigo", nome: "" };
+
+function colocarNaMesa(ids) {
+    const nomes = ids.map(id => resumo(achar(id)).nome), c = dados.combate;
+    ids.forEach(id => { if (c.fase !== "livre") FRCombate.entrar(c, mundo, id); else if (dados.cena.indexOf(id) < 0) dados.cena.push(id); });
+    jogoMudou();
+    msg(nomes.length > 1 ? `${nomes.join(", ")} entraram na mesa.` : `${nomes[0]} entrou na mesa.`);
+}
+function tirarDaMesa(id) {
+    const f = achar(id);
+    if (dados.combate.fase !== "livre") FRCombate.sair(dados.combate, mundo, id);
+    dados.cena = dados.cena.filter(x => x !== id);
+    jogoMudou();
+    if (f) msg(`${resumo(f).nome} saiu da mesa. A ficha continua guardada.`);
+}
+// Fora do combate, quem está conectado aparece na mesa sozinho
+function podeTirar(id) { return dados.combate.fase !== "livre" || !estaOnline(achar(id)); }
+
+function convocarHtml() {
+    const naMesa = idsNaMesa(), fora = dados.fichas.filter(f => naMesa.indexOf(f.id) < 0), u = convocarUI;
+    if (!infoModelo(u.modelo)) u.modelo = "nativo";
+    const cats = Object.keys(FRModelos.CATEGORIAS).reverse().map(c => [FRModelos.CATEGORIAS[c].nome, FRModelos.MODELOS.filter(m => m.cat === c).map(m => [m.id, m.nome])]);
+    if (dados.modelos.length) cats.unshift(["Meus modelos", dados.modelos.map(m => ["p-" + m.id, m.estado.campos.nome || "Sem nome"])]);
+    return `<div class="mj-folha" role="dialog" aria-modal="true" aria-label="Colocar uma carta na mesa">
+        <div class="box-cabeca" style="margin: 0;"><h2>Colocar na mesa</h2><button type="button" class="botao-remover" data-action="cv-fechar" aria-label="Fechar">×</button></div>
+        <div class="mj-folha-corpo">
+            <h3>Fichas prontas</h3>
+            ${fora.length ? `<div class="mj-extras">${fora.map(f => { const r = resumo(f); return `<button type="button" class="mj-extra ${f.tipo}" data-action="cv-ficha" data-id="${esc(f.id)}">${esc(r.nome)}<small>${TIPOS[f.tipo]}, level ${r.nivel}${r.vidaAtual > 0 ? "" : ", " + FR.estadoVida(r.vidaAtual).toLowerCase()}</small></button>`; }).join("")}</div>` : `<p class="nota" style="margin: 0;">Todas as suas fichas já estão na mesa.</p>`}
+            <h3 style="margin-top: 10px;">Criar na hora</h3>
+            <div class="cv-campos">
+                <div class="field"><label for="cvModelo">Modelo</label><select id="cvModelo" data-cv="modelo">${cats.map(([n, l]) => `<optgroup label="${esc(n)}">${l.map(([v, t]) => `<option value="${esc(v)}"${v === u.modelo ? " selected" : ""}>${esc(t)}</option>`).join("")}</optgroup>`).join("")}</select></div>
+                <div class="field"><label for="cvNome">Nome (opcional)</label><input id="cvNome" data-cv="nome" maxlength="40" value="${esc(u.nome)}" placeholder="Capanga"></div>
+                <div class="field"><label for="cvNivel">Level (grupo: ${nivelDoGrupo()})</label><input id="cvNivel" type="number" data-cv="nivel" min="1" max="300" value="${u.nivel || nivelPadrao(infoModelo(u.modelo))}"></div>
+                <div class="field"><label for="cvQtd">Quantos</label><input id="cvQtd" type="number" data-cv="qtd" min="1" max="10" value="${u.qtd}"></div>
+                <div class="field"><label for="cvTipo">Lado</label><select id="cvTipo" data-cv="tipo"><option value="inimigo"${u.tipo === "inimigo" ? " selected" : ""}>Inimigo</option><option value="aliado"${u.tipo === "aliado" ? " selected" : ""}>Aliado</option></select></div>
+            </div>
+            <button type="button" class="cheio" data-action="cv-criar">Criar e colocar na mesa</button>
+        </div></div>`;
+}
+function fecharConvocar() { if (convocar) convocar.remove(); convocar = null; }
+function abrirConvocar() {
+    fecharConvocar();
+    convocar = document.createElement("div");
+    convocar.className = "modal mj-modal";
+    convocar.innerHTML = convocarHtml();
+    convocar.addEventListener("click", e => { if (e.target === convocar) fecharConvocar(); });
+    convocar.addEventListener("input", e => {
+        const k = e.target.dataset.cv, v = e.target.value;
+        if (!k) return;
+        if (k === "nivel") convocarUI.nivel = clamp(num(v, 1), 1, 300);
+        else if (k === "qtd") convocarUI.qtd = clamp(num(v, 1), 1, 10);
+        else convocarUI[k] = v;
+        // trocar de modelo volta para o level sugerido dele
+        if (k === "modelo") { convocarUI.nivel = 0; $("cvNivel").value = nivelPadrao(infoModelo(v)); }
+    });
+    document.body.appendChild(convocar);
+}
+function convocarCriar() {
+    const u = convocarUI, m = infoModelo(u.modelo);
+    const ids = criarFichas(m.id, { qtd: u.qtd, nivel: u.nivel || nivelPadrao(m), nome: u.nome.trim(), variar: true, tipo: u.tipo, grupo: null });
+    fecharConvocar();
+    mudou();
+    colocarNaMesa(ids);
+    u.nome = "";
+    u.qtd = 1;
 }
 
 /* ---------- Modelos ---------- */
@@ -2079,8 +2151,10 @@ const ACOES = {
     "cb-cena": (el, id) => { const i = dados.cena.indexOf(id); if (i >= 0) dados.cena.splice(i, 1); else dados.cena.push(id); jogoMudou(); },
     "cb-cena-grupo": el => { const ids = dados.fichas.filter(f => (f.grupoId || "") === el.dataset.g && !estaOnline(f)).map(f => f.id), todos = ids.every(id => dados.cena.indexOf(id) >= 0); dados.cena = dados.cena.filter(id => ids.indexOf(id) < 0).concat(todos ? [] : ids); jogoMudou(); },
     "cb-forcar": () => { FRCombate.avancarFase(dados.combate, mundo, true); jogoMudou(); },
-    "cb-entrar": () => { FRCombate.entrar(dados.combate, mundo, $("cbEntrar").value); jogoMudou(); },
-    "cb-sair": (el, id) => { FRCombate.sair(dados.combate, mundo, id); dados.cena = dados.cena.filter(x => x !== id); jogoMudou(); },
+    "cb-sair": (el, id) => tirarDaMesa(id),
+    "cv-fechar": () => fecharConvocar(),
+    "cv-ficha": (el, id) => { colocarNaMesa([id]); if (convocar) convocar.innerHTML = convocarHtml(); },
+    "cv-criar": () => convocarCriar(),
     "cb-auto": () => { dados.autoTurno = !dados.autoTurno; jogoMudou(); },
     "cb-proximo": () => passarTurno(1),
     "cb-voltar": () => passarTurno(-1),
@@ -2121,6 +2195,7 @@ document.addEventListener("click", e => {
     if (fn) fn(el, el.dataset.id);
 });
 document.addEventListener("keydown", e => {
+    if (e.key === "Escape") fecharConvocar();
     if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("div[data-action]")) { e.preventDefault(); e.target.click(); }
 });
 

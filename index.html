@@ -125,7 +125,7 @@
 <div class="box">
 <div class="box-cabeca"><h2>Recursos</h2></div>
 <div class="recurso">
-<div class="recurso-topo"><span class="rotulo">Vida</span><input id="vidaAtual" data-key="vidaAtual" type="number" min="0" value="" aria-label="Vida atual"><span class="max">/ <span id="vidaMax">0</span></span><div class="ajustes" data-rec="vidaAtual"></div></div>
+<div class="recurso-topo"><span class="rotulo">Vida</span><input id="vidaAtual" data-key="vidaAtual" type="number" value="" aria-label="Vida atual"><span class="max">/ <span id="vidaMax">0</span></span><b class="vida-estado" id="vidaEstado" hidden></b><div class="ajustes" data-rec="vidaAtual"></div></div>
 <div class="bar"><div id="vidaBar" class="fill"></div></div>
 </div>
 <div class="recurso">
@@ -405,6 +405,10 @@ function updateAll() {
 function updateBars() {
     const pct = (a, m) => FR.clamp(FR.num($(a).value) / Math.max(1, FR.num($(m).innerText, 1)) * 100, 0, 100) + "%";
     $("vidaBar").style.width = pct("vidaAtual", "vidaMax");
+    const queda = FR.estadoVida(FR.num($("vidaAtual").value));
+    $("vidaEstado").innerText = queda;
+    $("vidaEstado").hidden = !queda;
+    $("vidaEstado").classList.toggle("morto", queda === "Morto");
     $("energiaBar").style.width = pct("energiaAtual", "energiaMax");
     $("energiaHab").innerText = `Energia: ${FR.num($("energiaAtual").value)} de ${$("energiaMax").innerText}`;
     atualizarTopo();
@@ -412,7 +416,7 @@ function updateBars() {
 
 function mudarRecurso(id, valor) {
     const max = FR.num($(id === "vidaAtual" ? "vidaMax" : "energiaMax").innerText, 1);
-    $(id).value = FR.clamp(valor, 0, max);
+    $(id).value = FR.clamp(valor, id === "vidaAtual" ? FR.VIDA_MINIMA : 0, max);
     updateBars();
     agendarSalvamento();
 }
@@ -857,7 +861,7 @@ function atualizarTopo() {
     if (foto.dataset.fundo !== fundo) { foto.dataset.fundo = fundo; foto.style.backgroundImage = fundo; }
     foto.innerText = fotoDados ? "" : nome.charAt(0).toUpperCase();
     [["Vida", "vida"], ["Energia", "energia"]].forEach(([T, r]) => {
-        const a = Math.max(0, FR.num($(r + "Atual").value)), m = FR.num($(r + "Max").innerText, 1);
+        const a = FR.num($(r + "Atual").value), m = FR.num($(r + "Max").innerText, 1);
         $(`topo${T}Bar`).style.width = FR.clamp(a / m * 100, 0, 100) + "%";
         $(`topo${T}Txt`).innerText = a + "/" + m;
     });

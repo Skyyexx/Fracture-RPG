@@ -13,9 +13,26 @@ function criarFundo() {
     document.body.prepend(d);
 }
 
+// O dado tomba com os números trocando. Devolve a função que faz ele pousar no resultado.
+function tombarDado(dado) {
+    const b = dado.querySelector("b");
+    let n = 0;
+    const trocar = () => { n = (n + 1 + Math.floor(Math.random() * 18)) % 20; b.textContent = n + 1; };
+    trocar();
+    const relogio = setInterval(() => { if (dado.isConnected) trocar(); else clearInterval(relogio); }, 60);
+    dado.classList.remove("pousou");
+    dado.classList.add("tombando");
+    return valor => {
+        clearInterval(relogio);
+        dado.classList.remove("tombando");
+        dado.classList.add("pousou");
+        b.textContent = valor;
+    };
+}
+
 let painel = null, tempo = null, giro = null;
 function fecharDado() {
-    clearTimeout(tempo); clearInterval(giro);
+    clearTimeout(tempo); clearTimeout(giro);
     if (!painel) return;
     const p = painel;
     painel = null;
@@ -24,7 +41,7 @@ function fecharDado() {
 }
 // item: { titulo, total, detalhe, grau, corGrau, critico, desastre }. botoes: [{ texto, acao }]
 function mostrarRolagem(item, botoes) {
-    clearTimeout(tempo); clearInterval(giro);
+    clearTimeout(tempo); clearTimeout(giro);
     if (painel) painel.remove();
     const p = document.createElement("div");
     p.className = "dado-painel";
@@ -34,12 +51,13 @@ function mostrarRolagem(item, botoes) {
     const num = p.querySelector(".dado b"), info = p.querySelector(".dado-info p"), area = p.querySelector(".botoes");
     p.querySelector("strong").textContent = item.titulo;
     p.querySelector(".botao-remover").addEventListener("click", fecharDado);
+    let pousar = null;
     const revelar = () => {
-        clearInterval(giro);
+        clearTimeout(giro);
         p.classList.remove("rolando");
         if (item.critico) p.classList.add("critico");
         if (item.desastre) p.classList.add("desastre");
-        num.textContent = item.total;
+        if (pousar) pousar(item.total); else num.textContent = item.total;
         info.textContent = (item.critico ? "Crítico! " : item.desastre ? "Desastre. " : "") + (item.grau ? item.grau + ". " : "") + item.detalhe;
         (botoes || []).forEach(b => {
             const el = document.createElement("button");
@@ -53,9 +71,8 @@ function mostrarRolagem(item, botoes) {
     document.body.appendChild(p);
     if (semMovimento()) { revelar(); return; }
     p.classList.add("rolando");
-    num.textContent = "?";
-    giro = setInterval(() => { num.textContent = 1 + Math.floor(Math.random() * 20); }, 60);
-    tempo = setTimeout(revelar, 480);
+    pousar = tombarDado(p.querySelector(".dado"));
+    giro = setTimeout(revelar, 380);
 }
 
 function avisar(texto, acao) {
@@ -191,6 +208,6 @@ document.addEventListener("input", e => {
     if (t.dataset.efPericia !== undefined) ef.querySelector("[data-ef-teste]").textContent = testeTexto(t.value);
 });
 
-window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar, regras, efeitosHtml, efeitosMedia, efeitosCusto };
+window.FRUI = { criarFundo, tombarDado, mostrarRolagem, fecharDado, avisar, radar, regras, efeitosHtml, efeitosMedia, efeitosCusto };
 criarFundo();
 })();

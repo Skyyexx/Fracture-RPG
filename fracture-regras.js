@@ -87,6 +87,9 @@ const DIFICULDADES = [
 /* ---------- utilidades ---------- */
 function num(v, padrao) { const n = parseInt(v, 10); return isNaN(n) ? (padrao === undefined ? 0 : padrao) : n; }
 function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+// Exatamente 0 = nocauteado. Abaixo de 0 = morto.
+const VIDA_MINIMA = -9999;
+function estadoVida(v) { return v > 0 ? "" : v === 0 ? "Nocauteado" : "Morto"; }
 function sinal(n) { return (n < 0 ? "−" : "+") + Math.abs(n); }
 
 /* ---------- progressão ---------- */
@@ -276,7 +279,7 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <section><h3>Vida, energia e ímpeto</h3>
 <ul><li><b>Vida:</b> 20 + Constituição × 3 + level × 2.</li><li><b>Energia:</b> 20 + Vontade × 3 + Mental × 2.</li>
 <li><b>Ímpeto:</b> 1 + 1 a cada 4 de Presença, no máximo 6. Gaste 1 para rolar de novo um teste seu e ficar com o melhor.</li>
-<li><b>Fim do combate:</b> todo jogador que participou recupera a vida, a energia e o ímpeto inteiros, na hora.</li></ul></section>` },
+<li><b>Fim do combate:</b> todo jogador que participou recupera a vida, a energia e o ímpeto inteiros, na hora. Quem foi nocauteado também. Quem morreu, não.</li></ul></section>` },
 { id: "mesa", nome: "A mesa de cartas", html: `
 <section><h3>Como a mesa funciona</h3>
 <p>Quando você conecta com o código, a mesa aparece na aba <b>Mesa</b>. Jogadores ficam à esquerda, NPCs e inimigos à direita, e cada um é uma carta com foto, nome e vida.</p>
@@ -285,7 +288,7 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <li>Fora do combate, clique em alguém para testar uma perícia ou usar uma habilidade que ajuda. Para atacar, só depois da iniciativa.</li></ul></section>
 <section><h3>Do começo ao fim</h3>
 <ol><li><b>Iniciativa:</b> o mestre chama e aparece um dado na sua tela. Gire: d20 + Agilidade + Reflexo. Os inimigos giram sozinhos e a ordem se monta do maior para o menor.</li>
-<li><b>Mão de cartas:</b> 3 habilidades suas são sorteadas e você escolhe a quarta entre as que sobraram. Neste combate valem só essas 4, mais o ataque básico e as perícias. Tenha pelo menos <b>4 habilidades</b> na ficha.</li>
+<li><b>Mão de cartas:</b> 3 habilidades suas são sorteadas e chegam viradas para baixo: clique para ver cada uma. Depois, clique em uma das que sobraram e ela já vai como quarta carta. Neste combate valem só essas 4, mais o ataque básico e as perícias. Tenha pelo menos <b>4 habilidades</b> na ficha.</li>
 <li><b>Turnos:</b> a carta de quem está na vez brilha. Na sua vez, clique em um inimigo ou aliado, escolha a ação e pronto: o dado rola e dano, cura, energia e condições já são aplicados.</li>
 <li><b>Fim do turno:</b> usou a ação, o turno passa sozinho depois de uns segundos. Se não quiser agir, clique em <b>Passar a vez</b>. O combate termina quando o mestre encerrar, e aí a vida, a energia e o ímpeto dos jogadores voltam ao máximo.</li></ol></section>
 <section><h3>O que dá para fazer com um alvo</h3>
@@ -301,7 +304,14 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <ul><li><b>Cada turno:</b> uma ação padrão, um movimento e uma habilidade livre. A ação completa gasta a ação e o movimento.</li>
 <li>Ataque básico, teste de perícia e a maioria das habilidades gastam a <b>ação padrão</b>. Quando ela acaba, o turno acaba, então use antes o que for livre ou de movimento.</li>
 <li>Habilidade de <b>reação</b> pode ser usada fora da sua vez.</li>
-<li>Com vida 0, a pessoa cai e a vez dela é pulada até alguém curar.</li></ul></section>
+</ul></section>
+<section><h3>Nocauteado e morto</h3>
+<ul><li><b>Vida exatamente 0:</b> nocauteado. A vez é pulada, mas uma cura coloca a pessoa de pé com a vida que ela recebeu.</li>
+<li><b>Vida abaixo de 0:</b> morto. Cura e habilidade não funcionam mais, e só o mestre pode trazer de volta.</li>
+<li>O dano que sobra conta. Com 2 de vida, tomar 2 nocauteia e tomar 3 mata.</li>
+<li>Quem já está nocauteado morre com qualquer dano.</li>
+<li>Dá para <b>bloquear ou desviar</b> do golpe que derrubaria você, e isso pode salvar a sua vida. Se você já estava em 0 antes dele, não dá.</li>
+<li>Vale para todo mundo: jogadores, aliados e inimigos.</li></ul></section>
 <section><h3>Ataque e dano</h3>
 <ul><li><b>Ataque:</b> d20 + Luta, Pontaria ou Magia contra a <b>defesa</b> do alvo. Igualou, acertou.</li>
 <li><b>Defesa:</b> 10 + bônus de Agilidade + Reflexo. É um número fixo, ninguém rola para defender.</li>
@@ -358,7 +368,9 @@ ${tabela(["Condição", "Efeito"], CONDICOES.map(c => [c.nome, c.efeito]))}
 <li>Clique em <b>Chamar iniciativa</b>. O dado aparece na tela de cada jogador. Se alguém demorar, use <b>Girar por quem falta</b>.</li>
 <li>Cada jogador monta a mão de 4 cartas. Se alguém sumir, use <b>Começar sem esperar</b>.</li>
 <li>Na vez de um NPC, clique no alvo e escolha a ação. NPCs podem usar todas as habilidades deles.</li>
-<li>Depois da ação, o turno passa sozinho. Para segurar, desligue <b>Passar sozinho</b>. Termine com <b>Encerrar combate</b>: os jogadores recuperam tudo sozinhos, e os NPCs ficam como estavam.</li></ol></section>
+<li>Depois da ação, o turno passa sozinho. Para segurar, desligue <b>Passar sozinho</b>. Termine com <b>Encerrar combate</b>: os jogadores recuperam tudo sozinhos, menos quem morreu, e os NPCs ficam como estavam. Para trazer alguém de volta, mude a vida na ficha.</li>
+<li><b>Chamar alguém no meio:</b> clique em <b>+ Carta</b> na mesa e escolha uma ficha pronta ou crie capangas na hora a partir de um modelo. Quem entra gira a iniciativa e já cai no lugar certo da ordem.</li>
+<li><b>Tirar alguém:</b> clique na carta e depois em <b>Tirar da mesa</b>. A ficha continua guardada.</li></ol></section>
 <section><h3>Ajustes na mão</h3>
 <ul><li>Embaixo da mesa dá para mudar vida, iniciativa e condições de qualquer um, e colocar ou tirar gente no meio do combate.</li>
 <li>Se um jogador cair da conexão, escolha a carta dele em <b>Quem age</b> e jogue por ele.</li>
@@ -372,7 +384,7 @@ ${tabela(["Condição", "Efeito"], CONDICOES.map(c => [c.nome, c.efeito]))}
 const API = {
     VERSAO, ATRIBUTOS, NOMES_ATRIBUTOS, USO_ATRIBUTOS, PERICIAS, PERICIAS_JUNTADAS, TIERS, TIERS_BONUS, ARMAS_CLASSES, ARMAS_TIPOS,
     PATENTES, ORDEM_PATENTES, CONDICOES, DIFICULDADES, REGRAS, RESISTE,
-    num, clamp, sinal, pontosAtributo, tetoAtributo, pontosPericia, bonusAtributo, vidaBase, energiaBase,
+    num, clamp, sinal, estadoVida, VIDA_MINIMA, pontosAtributo, tetoAtributo, pontosPericia, bonusAtributo, vidaBase, energiaBase,
     rolarDado, lerDados, mediaDados, rolarExpressao, rolarTeste,
     nivel, atributo, atributoBruto, pontosRestantes, acimaDoTeto, limitarAtributo, periciasRestantes, treino, alternarPericia, bonusPericia,
     patente, combate, rolarDano, migrarPericias, migrarEstado
