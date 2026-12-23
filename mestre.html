@@ -168,6 +168,8 @@ const duracaoOpts = ["Instantânea", "1 rodada", "X rodadas", "Cena"];
 const TIPOS = { jogador: "Jogador", aliado: "Aliado", inimigo: "Inimigo" };
 const ABAS = ["mesa", "combate", "modelos", "encontro", "ranqueador", "regras", "config"];
 
+// Categorias da hierarquia, da base para o topo
+const DEGRAUS = Object.entries(FRModelos.CATEGORIAS).map(([id, c]) => ({ id, nome: c.nome, patamar: c.patamar })).reverse();
 let dados = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: true, ranqueador: ranqVazio(), balanco: balPadrao(), combate: combateVazio(), modelos: [] };
 let pronto = false;
 let saveTimeout = null;
@@ -462,7 +464,7 @@ function itemSimplesHtml(lista, arr, phNome) {
         </div>`).join("");
 }
 
-function poderesHtml(est) { return itemSimplesHtml("poderes", est.poderes, "Nome da influência"); }
+function poderesHtml(est) { return itemSimplesHtml("poderes", est.poderes, "Nome do poder"); }
 
 function objetivosHtml(est) { return itemSimplesHtml("objetivos", est.objetivos, "Sonho ou objetivo"); }
 
@@ -502,7 +504,7 @@ function fichaHtml(f) {
         ${lista("habilidades", "Habilidades", "Adicionar habilidade")}
         <div class="box"><div class="box-cabeca"><h2>Atributos</h2><div id="sf-pontos">${pontosHtml(FR.pontosRestantes(est))}</div></div><div id="sf-attrs">${atributosHtml(est)}</div></div>
         <div class="box" id="sf-pericias-box">${periciasBoxHtml(est)}</div>
-        ${lista("poderes", "Influência", "Adicionar influência")}
+        ${lista("poderes", "Poderes", "Adicionar poder")}
         <div class="box"><h2>Arma principal</h2><div class="row">${campoHtml(est, "Nome", "arma-nome", ' style="flex: 2 1 200px;"')}
             ${selHtml(est, "Tipo", "arma-tipo", [["", "Automático (a melhor)"]].concat(Object.entries(FR.ARMAS_TIPOS)))}
             ${selHtml(est, "Classe", "arma-classe", Object.entries(FR.ARMAS_CLASSES).map(([k, v]) => [k, k === "outra" ? "Outra (use o campo dado)" : `${v.nome}: ${v.dado}`]))}
@@ -1261,14 +1263,7 @@ function renderCombate() {
 
 /* ---------- Modelos ---------- */
 
-const DEGRAUS = [
-    { id: "nativos", nome: "Nativos / Viajantes", curto: "Nativo" },
-    { id: "lendas", nome: "Lendas", curto: "Lenda" },
-    { id: "organizacoes", nome: "Organizações", curto: "Membro de Organização" },
-    { id: "elementais", nome: "Elementais / Campeões", curto: "Campeão" },
-    { id: "ancestrais", nome: "Seres Ancestrais", curto: "Ancestral" }
-];
-let modUI = { cat: "", lado: "", busca: "", sel: "soldado", nivel: 0, patente: "", qtd: 1, grupo: "", tipo: "", nome: "", variar: true };
+let modUI = { sel: "nativo", nivel: 0, patente: "", foco: "equilibrado", qtd: 1, grupo: "", tipo: "inimigo", nome: "", variar: true };
 
 function nivelDoGrupo() {
     const j = dados.fichas.filter(f => f.tipo === "jogador");
@@ -1295,55 +1290,49 @@ function gerarDe(id, opc) {
 }
 function infoModelo(id) {
     const p = modeloProprio(id);
-    if (p) return { id, nome: p.estado.campos.nome || "Sem nome", cat: "meus", lado: "ambos", patente: p.estado.campos.patente, desc: p.estado.campos.historia.split("\n")[0].slice(0, 90) || "Modelo salvo por você.", tatica: "", proprio: true };
+    if (p) return { id, nome: p.estado.campos.nome || "Sem nome", cat: "meus", patente: p.estado.campos.patente, desc: p.estado.campos.historia.split("\n")[0].slice(0, 90) || "Modelo salvo por você.", nivel: FR.nivel(p.estado), proprio: true };
     return FRModelos.achar(id);
 }
-function listaModelos() { return dados.modelos.map(m => infoModelo("p-" + m.id)).concat(FRModelos.MODELOS); }
-function catInfo(c) { return c === "meus" ? { nome: "Meus modelos", cor: "#edf3ff" } : FRModelos.CATEGORIAS[c]; }
-
-function modelosFiltrados() {
-    const q = modUI.busca.trim().toLowerCase();
-    return listaModelos().filter(m => (!modUI.cat || m.cat === modUI.cat) && (!modUI.lado || m.lado === modUI.lado || m.lado === "ambos") && (!q || (m.nome + " " + m.desc).toLowerCase().indexOf(q) >= 0));
-}
+function nivelPadrao(m) { return m.proprio ? m.nivel : dados.balanco.regua[m.cat]; }
 
 function modelosGradeHtml() {
-    return modelosFiltrados().map(m => { const c = catInfo(m.cat); return `<button type="button" class="modelo${m.id === modUI.sel ? " ativo" : ""}" style="--cor: ${c.cor}" data-action="mod-sel" data-m="${esc(m.id)}"><em>${c.nome}, ${FR.PATENTES[m.patente].nome}</em><strong>${esc(m.nome)}</strong><span>${esc(m.desc)}</span></button>`; }).join("") || `<p class="vazio-geral">Nenhum modelo com esse filtro.</p>`;
+    const cartao = (m, cor) => `<button type="button" class="modelo${m.id === modUI.sel ? " ativo" : ""}" style="--cor: ${cor}" data-action="mod-sel" data-m="${esc(m.id)}"><em>${FR.PATENTES[m.patente].nome}${m.proprio ? `, level ${m.nivel}` : ""}</em><strong>${esc(m.nome)}</strong><span>${esc(m.desc)}</span></button>`;
+    const coluna = (nome, nivel, cor, lista) => `<div class="categoria" style="--cor: ${cor}"><h3>${nome}${nivel ? ` <span class="small">level ${nivel}</span>` : ""}</h3><div class="modelos-grid">${lista.map(m => cartao(m, cor)).join("")}</div></div>`;
+    const cats = Object.entries(FRModelos.CATEGORIAS), patamares = [...new Set(cats.map(([, c]) => c.patamar))];
+    return patamares.map(p => `<section class="degrau">${cats.filter(([, c]) => c.patamar === p).map(([id, c]) => coluna(c.nome, dados.balanco.regua[id], c.cor, FRModelos.MODELOS.filter(m => m.cat === id))).join("")}</section>`).join("")
+        + (dados.modelos.length ? `<section class="degrau">${coluna("Meus modelos", 0, "#edf3ff", dados.modelos.map(m => infoModelo("p-" + m.id)))}</section>` : "");
 }
 
 function modeloDetalheHtml() {
-    const m = infoModelo(modUI.sel) || infoModelo("soldado");
-    const pat = modUI.patente || m.patente, nivel = modUI.nivel || nivelDoGrupo(), tipo = modUI.tipo || (m.lado === "aliado" ? "aliado" : "inimigo");
-    const est = gerarDe(m.id, { nivel, patente: pat }), cb = FR.combate(est);
+    const m = infoModelo(modUI.sel);
+    const pat = modUI.patente || m.patente, padrao = nivelPadrao(m), nivel = modUI.nivel || padrao, grupo = nivelDoGrupo();
+    const est = gerarDe(m.id, { nivel, patente: pat, foco: modUI.foco }), cb = FR.combate(est);
     const s = (r, v) => `<div class="stat${r === "Dano" ? " longo" : ""}"><span>${r}</span><b>${esc(v)}</b></div>`;
-    return `<h2>${esc(m.nome)}</h2><p class="nota" style="margin-top: 0;">${esc(m.desc)} ${m.tatica ? `<br><b>Como jogar:</b> ${esc(m.tatica)}` : ""}</p>
+    const atalho = (n, texto) => n === nivel ? "" : `<button type="button" class="btn-mini neutro" data-action="mod-nivel" data-v="${n}">${texto} (${n})</button>`;
+    const atalhos = atalho(padrao, m.proprio ? "Level salvo" : "Level da régua") + (dados.fichas.some(f => f.tipo === "jogador") && grupo !== padrao ? atalho(grupo, "Level do grupo") : "");
+    return `<h2>${esc(m.nome)}</h2><p class="nota" style="margin-top: 0;">${esc(m.desc)}</p>
         <div class="form-grid">
             <label class="bb-campo">Level<input type="number" min="1" max="300" data-mod="nivel" value="${nivel}"></label>
-            <label class="bb-campo">Degrau<select data-mod="degrau"><option value="">Livre</option>${DEGRAUS.map(d => `<option value="${d.id}"${dados.balanco.regua[d.id] === nivel ? " selected" : ""}>${d.curto} (${dados.balanco.regua[d.id]})</option>`).join("")}</select></label>
+            ${m.proprio ? "" : `<label class="bb-campo">Foco dos atributos<select data-mod="foco">${Object.entries(FRModelos.FOCOS).map(([k, f]) => `<option value="${k}"${modUI.foco === k ? " selected" : ""}>${f.nome}</option>`).join("")}<option value="sorteado"${modUI.foco === "sorteado" ? " selected" : ""}>Sortear para cada um</option></select></label>`}
             <label class="bb-campo" style="grid-column: 1 / -1;">Patente<select data-mod="patente">${FR.ORDEM_PATENTES.map(p => `<option value="${p}"${p === pat ? " selected" : ""}>${FR.PATENTES[p].nome}: ${FR.PATENTES[p].desc}</option>`).join("")}</select></label>
         </div>
+        ${atalhos ? `<div class="botoes">${atalhos}</div>` : ""}
         <div class="combate-grid">${s("Vida", cb.vidaMax)}${s("Energia", cb.energiaMax)}${s("Defesa", cb.defesa)}${s("Ataque", FR.sinal(cb.ataque))}${s("Dano", cb.danoTexto)}${s("Ações", cb.acoes)}</div>
         <p class="small">${atributoIds.map(a => `${atributoNomes[a]} ${est.campos[a]}`).join(", ")}</p>
-        <p class="small">${Object.entries(est.pericias).map(([k, i]) => `${periciasInfo.find(p => p.chave === k).nome} ${FR.sinal(FR.bonusPericia(est, k))}`).join(", ")}</p>
         ${est.habilidades.map(h => `<div class="modelo-hab"><b>${esc(h.nome)}</b> <span class="small">${esc([h.execucao, num(h.energia, 0) ? `${h.energia} de energia` : "", h.dano].filter(Boolean).join(", "))}</span><br>${esc(h.descricao)}</div>`).join("")}
         <div class="form-grid" style="border-top: 1px solid var(--line); padding-top: 14px;">
             <label class="bb-campo">Quantidade<input type="number" min="1" max="30" data-mod="qtd" value="${modUI.qtd}"></label>
-            <label class="bb-campo">Lado<select data-mod="tipo"><option value="inimigo"${tipo === "inimigo" ? " selected" : ""}>Inimigo</option><option value="aliado"${tipo === "aliado" ? " selected" : ""}>Aliado</option></select></label>
+            <label class="bb-campo">Lado<select data-mod="tipo"><option value="inimigo"${modUI.tipo === "inimigo" ? " selected" : ""}>Inimigo</option><option value="aliado"${modUI.tipo === "aliado" ? " selected" : ""}>Aliado</option></select></label>
             <label class="bb-campo">Nome (opcional)<input data-mod="nome" maxlength="40" value="${esc(modUI.nome)}"></label>
             <label class="bb-campo">Grupo<select data-mod="grupo"><option value="">Sem grupo</option>${dados.grupos.map(g => `<option value="${esc(g.id)}"${modUI.grupo === g.id ? " selected" : ""}>${esc(g.nome)}</option>`).join("")}</select></label>
         </div>
-        ${m.proprio ? "" : `<label class="bal-check"><input type="checkbox" data-mod="variar"${modUI.variar ? " checked" : ""}> Variar cada um: nome, traço, aparência, objetivo e números</label>`}
+        ${m.proprio || m.unico ? "" : `<label class="bal-check"><input type="checkbox" data-mod="variar"${modUI.variar ? " checked" : ""}> Variar cada um: nome, traço, aparência, objetivo e números</label>`}
         <div class="botoes" style="margin-top: 12px;"><button type="button" class="cheio" data-action="mod-criar">Criar na mesa</button>${m.proprio ? `<button type="button" class="neutro" data-action="mod-rm" data-m="${esc(m.id)}">Excluir modelo</button>` : ""}</div>`;
 }
 
 function renderModelos() {
-    if (!infoModelo(modUI.sel)) modUI.sel = "soldado";
-    const cats = [["", { nome: "Todos" }]].concat(dados.modelos.length ? [["meus", catInfo("meus")]] : [], Object.entries(FRModelos.CATEGORIAS));
-    $("modelosCorpo").innerHTML = `
-        <div class="barra-acoes"><input class="busca" type="search" data-mod="busca" placeholder="Buscar entre ${listaModelos().length} modelos" aria-label="Buscar modelo" value="${esc(modUI.busca)}">
-            <div class="chips">${[["", "Todos os lados"], ["inimigo", "Inimigos"], ["aliado", "Aliados"]].map(([v, n]) => `<button type="button" class="chip${modUI.lado === v ? " ativo" : ""}" data-action="mod-lado" data-v="${v}">${n}</button>`).join("")}</div>
-            <button type="button" data-action="mod-sorte">Sortear um</button></div>
-        <div class="chips">${cats.map(([k, c]) => `<button type="button" class="chip${modUI.cat === k ? " ativo" : ""}" data-action="mod-cat" data-v="${k}">${c.nome}</button>`).join("")}</div>
-        <div class="modelos-area"><div class="modelos-grid" id="modGrade">${modelosGradeHtml()}</div><aside class="modelo-detalhe box" id="modDetalhe">${modeloDetalheHtml()}</aside></div>`;
+    if (!infoModelo(modUI.sel)) modUI.sel = "nativo";
+    $("modelosCorpo").innerHTML = `<div class="modelos-area"><div id="modGrade">${modelosGradeHtml()}</div><aside class="modelo-detalhe box"><div class="modelo-rolagem" id="modDetalhe">${modeloDetalheHtml()}</div></aside></div>`;
 }
 function atualizarModelo() { $("modGrade").innerHTML = modelosGradeHtml(); $("modDetalhe").innerHTML = modeloDetalheHtml(); }
 
@@ -1351,8 +1340,8 @@ function criarFichas(id, opc) {
     const m = infoModelo(id), qtd = clamp(num(opc.qtd, 1), 1, 30), novas = [];
     for (let i = 1; i <= qtd; i++) {
         const nome = opc.nome ? (qtd > 1 ? `${opc.nome} ${i}` : opc.nome) : "";
-        const est = gerarDe(id, { nivel: opc.nivel, patente: opc.patente || m.patente, nome, variar: opc.variar && !m.proprio });
-        if (!nome && qtd > 1 && (!opc.variar || m.proprio)) est.campos.nome += " " + i;
+        const est = gerarDe(id, { nivel: opc.nivel, patente: opc.patente || m.patente, foco: opc.foco, nome, variar: opc.variar && !m.proprio });
+        if (!nome && qtd > 1 && (!opc.variar || m.proprio || m.unico)) est.campos.nome += " " + i;
         const f = { id: uid(), tipo: opc.tipo || "inimigo", grupoId: opc.grupo || null, rotulo: "", nuvemId: "", estado: completarEstado(est) };
         dados.fichas.push(f);
         novas.push(f.id);
@@ -1361,20 +1350,19 @@ function criarFichas(id, opc) {
 }
 function criarDoModelo() {
     const m = infoModelo(modUI.sel);
-    const ids = criarFichas(m.id, { qtd: modUI.qtd, nivel: modUI.nivel || nivelDoGrupo(), patente: modUI.patente || m.patente, nome: modUI.nome.trim(), variar: modUI.variar, tipo: modUI.tipo || (m.lado === "aliado" ? "aliado" : "inimigo"), grupo: dados.grupos.some(g => g.id === modUI.grupo) ? modUI.grupo : null });
+    const ids = criarFichas(m.id, { qtd: modUI.qtd, nivel: modUI.nivel || nivelPadrao(m), patente: modUI.patente || m.patente, foco: modUI.foco, nome: modUI.nome.trim(), variar: modUI.variar, tipo: modUI.tipo, grupo: dados.grupos.some(g => g.id === modUI.grupo) ? modUI.grupo : null });
     mudou();
     FRUI.avisar(ids.length > 1 ? `${ids.length} fichas criadas na mesa.` : `${resumo(achar(ids[0])).nome} está na mesa.`, { texto: "Desfazer", acao: () => { dados.fichas = dados.fichas.filter(f => ids.indexOf(f.id) < 0); mudou(); } });
 }
 
 function modAplicar(t) {
     const k = t.dataset.mod;
-    if (k === "busca") { modUI.busca = t.value; $("modGrade").innerHTML = modelosGradeHtml(); return; }
     if (k === "nome") { modUI.nome = t.value.slice(0, 40); return; }
     if (k === "qtd") { modUI.qtd = clamp(num(t.value, 1), 1, 30); return; }
     if (k === "variar") { modUI.variar = t.checked; return; }
     if (k === "grupo" || k === "tipo") { modUI[k] = t.value; return; }
     if (k === "nivel") modUI.nivel = clamp(num(t.value, 1), 1, 300);
-    if (k === "degrau") { if (!t.value) return; modUI.nivel = dados.balanco.regua[t.value]; }
+    if (k === "foco") modUI.foco = t.value;
     if (k === "patente") modUI.patente = t.value;
     $("modDetalhe").innerHTML = modeloDetalheHtml();
 }
@@ -1387,17 +1375,24 @@ let balUI = { sel: {}, danoJog: {}, linhas: [], genN: 0, genNivel: 1, dific: "72
 let balTimer = null;
 let baseEqTimer = null;
 
-// Régua de força: em que level fica cada degrau da pirâmide
-function reguaPadrao() { return { nativos: 1, lendas: 5, organizacoes: 10, elementais: 18, ancestrais: 35 }; }
-const REGUAS_ANTIGAS = [{ nativos: 3, lendas: 8, organizacoes: 14, elementais: 25, ancestrais: 60 }, { nativos: 1, lendas: 11, organizacoes: 19, elementais: 30, ancestrais: 60 }];
-function balPadrao() { return { v: 2, regua: reguaPadrao(), alvo: 70, modDanoJog: 0, modDanoInim: 0, usarVidaAtual: true }; }
+// Régua de força: em que level fica cada categoria da pirâmide
+function reguaPadrao() { return Object.fromEntries(DEGRAUS.map(d => [d.id, FRModelos.CATEGORIAS[d.id].nivel])); }
+const REGUAS_ANTIGAS = [{ nativos: 3, lendas: 8, organizacoes: 14, elementais: 25, ancestrais: 60 }, { nativos: 1, lendas: 11, organizacoes: 19, elementais: 30, ancestrais: 60 }, { nativos: 1, lendas: 5, organizacoes: 10, elementais: 18, ancestrais: 35 }];
+function balPadrao() { return { v: 3, regua: reguaPadrao(), alvo: 70, modDanoJog: 0, modDanoInim: 0, usarVidaAtual: true }; }
 
 function balNormalizar(b) {
     const base = balPadrao();
     if (!b || typeof b !== "object") return base;
     // quem nunca mexeu na régua antiga recebe a nova; quem mexeu mantém a sua
-    const intocada = !b.regua || (b.v !== 2 && REGUAS_ANTIGAS.some(a => Object.keys(a).every(id => num(b.regua[id], -1) === a[id])));
+    const intocada = !b.regua || (b.v !== 3 && REGUAS_ANTIGAS.some(a => Object.keys(a).every(id => num(b.regua[id], -1) === a[id])));
     if (!intocada) Object.keys(base.regua).forEach(id => { if (b.regua[id] !== undefined) base.regua[id] = clamp(num(b.regua[id], base.regua[id]), 1, 300); });
+    // régua antiga: Lendas ficava abaixo das Organizações, lugar que agora é dos Influenciados
+    if (!intocada && b.v !== 3) {
+        base.regua.influenciados = clamp(num(b.regua.lendas, base.regua.influenciados), 1, 300);
+        base.regua.lendas = base.regua.organizacoes;
+        base.regua.campeoes = base.regua.elementais;
+        base.regua.kenonia = Math.max(base.regua.kenonia, Math.min(300, Math.round(base.regua.ancestrais * 1.5)));
+    }
     base.alvo = clamp(num(b.alvo, 70), 5, 95);
     base.modDanoJog = clamp(num(b.modDanoJog, 0), -90, 500);
     base.modDanoInim = clamp(num(b.modDanoInim, 0), -90, 500);
@@ -1409,8 +1404,7 @@ function fmt1(x) { return String(Math.round(x * 10) / 10).replace(".", ","); }
 
 function fmt2(x) { return String(Math.round(x * 100) / 100).replace(".", ","); }
 
-const EQUILIBRADO = { id: "equilibrado", nome: "Equilibrado", cat: "combate", lado: "ambos", patente: "normal", desc: "", tatica: "", pesos: [1.6, 1, 1.4, 1.2, 0.9, 1], pericias: [["luta", 1], ["reflexo", 1], ["resistencia", 0], ["percepcao", 0]], arma: ["", "luta", "media"], hab: [] };
-function fichaMedia(nivel) { return FRModelos.gerar(EQUILIBRADO, { nivel }); }
+function fichaMedia(nivel) { return FRModelos.gerar("nativo", { nivel, patente: "normal" }); }
 
 function participanteDeEstado(est, lado, opts) {
     opts = opts || {};
@@ -1567,7 +1561,7 @@ function textoEquivalencia(n) {
 
 function balMsg(t) { const el = $("balMsg"); if (el) el.innerText = t; }
 
-// Calcula, uma linha por vez, quantos jogadores de nível 1 equivalem a cada degrau (a tela não trava)
+// Calcula, uma linha por vez, quantos jogadores de nível 1 equivalem a cada categoria (a tela não trava)
 function atualizarEquivalencias(somente) {
     clearTimeout(baseEqTimer);
     const ids = somente ? [somente] : DEGRAUS.map(d => d.id);
@@ -1619,19 +1613,18 @@ function gerarEncontro() {
     const jog = balGrupo();
     if (!jog.length) { balMsg("Marque quem está no grupo primeiro, ou use jogadores genéricos."); return; }
     const alvo = num(balUI.dific, 72) / 100, n = jog.length;
-    const base = FRModelos.MODELOS.filter(m => m.lado !== "aliado" && m.cat !== "social" && (!balUI.cat || m.cat === balUI.cat));
-    const sorteia = (f) => { const l = base.filter(f || (() => true)); const u = l.length ? l : base; return u[Math.floor(Math.random() * u.length)]; };
-    const L = (m, patente, qtd) => ({ origem: "m:" + m.id, nivel: 1, patente, qtd: Math.max(1, qtd), dano: "" });
+    const L = (patente, qtd) => ({ origem: "m:nativo", nivel: 1, patente, qtd: Math.max(1, qtd), dano: "" });
     const estilos = {
-        bando: () => { const a = sorteia(m => m.cat !== "chefe"), b = sorteia(m => m.cat !== "chefe" && m.id !== a.id); const q = Math.ceil(n / 2); return n > 1 ? [L(a, "comum", q), L(b, "comum", n - q + 1)] : [L(a, "comum", 1)]; },
-        horda: () => { const a = sorteia(m => m.patente === "lacaio" || m.patente === "comum"), b = sorteia(m => m.cat !== "chefe" && m.id !== a.id); return [L(a, "lacaio", n * 2), L(b, "comum", Math.ceil(n / 3))]; },
-        elite: () => { const a = sorteia(m => m.cat !== "chefe"), b = sorteia(m => m.cat !== "chefe" && m.id !== a.id); return n > 2 ? [L(a, "elite", 1), L(b, "elite", Math.max(1, Math.round(n / 2) - 1))] : [L(a, "elite", 1)]; },
-        rivais: () => Array.from({ length: Math.min(n, 4) }, () => L(sorteia(m => m.cat !== "chefe"), "normal", 1)),
-        chefe: () => [L(sorteia(m => m.cat === "chefe" || m.patente === "chefe"), "chefe", 1)],
-        capangas: () => [L(sorteia(m => m.cat === "chefe" || m.patente === "elite"), n > 2 ? "chefe" : "elite", 1), L(sorteia(m => m.cat !== "chefe"), "lacaio", n)]
+        bando: () => n > 1 ? [L("comum", Math.ceil(n / 2)), L("comum", n - Math.ceil(n / 2) + 1)] : [L("comum", 1)],
+        horda: () => [L("lacaio", n * 2), L("comum", Math.ceil(n / 3))],
+        elite: () => n > 2 ? [L("elite", 1), L("elite", Math.max(1, Math.round(n / 2) - 1))] : [L("elite", 1)],
+        rivais: () => [L("normal", Math.min(n, 4))],
+        chefe: () => [L("chefe", 1)],
+        capangas: () => [L(n > 2 ? "chefe" : "elite", 1), L("lacaio", n)]
     };
     const nomes = Object.keys(estilos);
-    const linhas = estilos[balUI.estilo || nomes[Math.floor(Math.random() * nomes.length)]]();
+    // Kenonia é uma ficha única: não tem bando no encontro
+    const linhas = balUI.cat === "kenonia" ? [L("lendario", 1)] : estilos[balUI.estilo || nomes[Math.floor(Math.random() * nomes.length)]]();
     const f = nivel => { linhas.forEach(l => { l.nivel = nivel; }); return estimar(jog, balInimigosDe(linhas), 300, SEMENTE).vitoria; };
     // grupo pequeno: se nem no level 1 dá, tira gente e depois baixa a patente
     let aliviou = false;
@@ -1644,10 +1637,24 @@ function gerarEncontro() {
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (f(mid) >= alvo) lo = mid; else hi = mid; }
     // fica com o level cuja chance chega mais perto do pedido
     const melhor = Math.abs(f(lo) - alvo) <= Math.abs(f(hi) - alvo) ? lo : hi;
-    linhas.forEach(l => { l.nivel = melhor; });
-    balUI.linhas = linhas;
+    // as fichas base têm os mesmos números, então a categoria entra depois do level: a escolhida, ou uma que combine com o level
+    const regua = dados.balanco.regua;
+    let cat = balUI.cat;
+    if (!cat) {
+        const cabem = DEGRAUS.filter(d => d.id !== "kenonia" && regua[d.id] <= melhor);
+        const topo = Math.max(1, ...cabem.map(d => d.patamar)), ops = cabem.filter(d => d.patamar === topo);
+        cat = ops.length ? ops[Math.floor(Math.random() * ops.length)].id : "nativos";
+    }
+    const base = FRModelos.MODELOS.filter(m => m.cat === cat);
+    linhas.forEach((l, i) => {
+        l.nivel = melhor;
+        l.origem = "m:" + (base.find(m => m.patente === l.patente && !linhas.slice(0, i).some(x => x.origem === "m:" + m.id)) || base[(base.length - 1 + i) % base.length]).id;
+    });
+    // duas linhas iguais viram uma só
+    balUI.linhas = linhas.reduce((r, l) => { const igual = r.find(x => x.origem === l.origem && x.patente === l.patente); if (igual) igual.qtd += l.qtd; else r.push(l); return r; }, []);
     balRenderizar();
-    balMsg((aliviou ? "O grupo é pequeno para essa formação, então ela foi aliviada. " : "Encontro montado. ") + "Clique de novo para outra combinação, ou ajuste as linhas abaixo.");
+    const longe = balUI.cat && Math.abs(melhor - regua[cat]) >= Math.max(3, regua[cat] * 0.3);
+    balMsg((aliviou ? "Essa formação era pesada demais para o grupo, então foi aliviada. " : "Encontro montado. ") + (longe ? `Para essa dificuldade, eles entraram no level ${melhor}. Na régua, ${FRModelos.CATEGORIAS[cat].nome} fica no ${regua[cat]}.` : "Ajuste as linhas abaixo se quiser."));
 }
 
 function encontroParaMesa() {
@@ -1665,7 +1672,7 @@ function descreverParticipante(p) { return `ataque ${FR.sinal(p.atq)}, defesa ${
 
 function origemOpcoesHtml(sel) {
     const op = (v, t) => `<option value="${esc(v)}"${sel === v ? " selected" : ""}>${esc(t)}</option>`;
-    const cats = Object.keys(FRModelos.CATEGORIAS).map(c => [catInfo(c).nome, FRModelos.MODELOS.filter(m => m.cat === c).map(m => op("m:" + m.id, m.nome))]);
+    const cats = Object.keys(FRModelos.CATEGORIAS).reverse().map(c => [FRModelos.CATEGORIAS[c].nome, FRModelos.MODELOS.filter(m => m.cat === c).map(m => op("m:" + m.id, m.nome))]);
     if (dados.modelos.length) cats.unshift(["Meus modelos", dados.modelos.map(m => op("m:p-" + m.id, m.estado.campos.nome))]);
     const fichas = dados.fichas.filter(f => f.tipo === "inimigo");
     if (fichas.length) cats.unshift(["Inimigos na mesa", fichas.map(f => { const r = resumo(f); return op("f:" + f.id, `${r.nome} (level ${r.nivel})`); })]);
@@ -1690,12 +1697,12 @@ function balEditorHtml() {
         <div class="bb-secao"><h3>Montar para mim</h3><div class="bb-grid">
             <label class="bb-campo">Dificuldade<select data-bal="dific">${ops([["90", "Fácil"], ["72", "Justo"], ["50", "Difícil"], ["25", "Mortal"]], balUI.dific)}</select></label>
             <label class="bb-campo">Formação<select data-bal="estilo">${ops([["", "Surpresa"], ["bando", "Bando"], ["horda", "Horda de lacaios"], ["elite", "Elites"], ["rivais", "Rivais"], ["chefe", "Chefe sozinho"], ["capangas", "Chefe com capangas"]], balUI.estilo)}</select></label>
-            <label class="bb-campo">Tema<select data-bal="cat">${ops([["", "Qualquer"]].concat(Object.entries(FRModelos.CATEGORIAS).filter(([k]) => k !== "social" && k !== "chefe").map(([k, c]) => [k, c.nome])), balUI.cat)}</select></label></div>
+            <label class="bb-campo">Categoria<select data-bal="cat">${ops([["", "O que combinar com o grupo"]].concat(Object.entries(FRModelos.CATEGORIAS).reverse().map(([k, c]) => [k, c.nome])), balUI.cat)}</select></label></div>
             <div class="botoes"><button type="button" class="cheio" data-action="bal-gerar">Gerar encontro</button></div><p class="bb-msg" id="balMsg"></p></div>
         <div class="bb-secao"><h3>Inimigos do encontro</h3>${linhas}<div class="botoes" style="margin-top: 14px;"><button type="button" class="neutro" data-action="bal-add">+ Adicionar inimigo</button><button type="button" data-action="bal-mesa"${balUI.linhas.length ? "" : " disabled"}>Colocar na mesa</button></div></div>
         <div class="bb-secao"><h3>Ajustes finos</h3><div class="bb-grid"><label class="bb-campo">Chance desejada (%)<input type="number" min="5" max="95" data-bal="alvo" value="${b.alvo}"></label><label class="bb-campo">Dano dos jogadores (%)<input type="number" min="-90" max="500" data-bal="modDanoJog" value="${b.modDanoJog}"></label><label class="bb-campo">Dano dos inimigos (%)<input type="number" min="-90" max="500" data-bal="modDanoInim" value="${b.modDanoInim}"></label></div>
             <label class="bal-check"><input type="checkbox" data-bal="usarVidaAtual"${b.usarVidaAtual ? " checked" : ""}> Usar a vida atual das fichas, não a máxima</label>
-            <details class="bal-prem" id="reguaBox"><summary>Régua de força da pirâmide</summary><p class="bb-nota">Em que level fica cada degrau. Embaixo aparece quantos jogadores de level 1 empatam com um inimigo daquele level.</p><div class="bb-grid">${DEGRAUS.map(d => `<label class="bb-campo">${esc(d.nome)}<input type="number" min="1" max="300" data-bal="regua" data-d="${d.id}" value="${b.regua[d.id]}"><span class="small" id="baseEq-${d.id}"></span></label>`).join("")}</div></details>
+            <details class="bal-prem" id="reguaBox"><summary>Régua de força da pirâmide</summary><p class="bb-nota">Em que level fica cada categoria. Organizações e Lendas dividem o patamar, assim como Elementais e Campeões, mas você pode deixar uma mais forte que a outra. Embaixo aparece quantos jogadores de level 1 empatam com um inimigo daquele level.</p><div class="bb-grid">${DEGRAUS.map(d => `<label class="bb-campo">${esc(d.nome)}<input type="number" min="1" max="300" data-bal="regua" data-d="${d.id}" value="${b.regua[d.id]}"><span class="small" id="baseEq-${d.id}"></span></label>`).join("")}</div></details>
             <details class="bal-prem" style="margin-top: 10px;"><summary>Como a simulação funciona</summary><ul><li>Cada combate é simulado 2000 vezes com as regras da aba Regras.</li><li>Todos agem na ordem da iniciativa e atacam um oponente vivo sorteado.</li><li>Habilidades, energia, ímpeto, terreno e boas ideias não entram. Se os inimigos têm habilidades fortes, espere um pouco mais difícil.</li></ul></details></div>
         </div><div class="bb-secao" id="balResultado"></div></div>`;
 }
@@ -1742,8 +1749,8 @@ function balResultadoHtml(res) {
 
     html += `<div class="bal-bloco"><h4>Pelo tamanho do grupo (jogador médio)</h4>${!res.grupo ? calculando : `<div class="bal-grupo">${res.grupo.map(g => `<div class="${g.n === res.jogadores ? "atual" : ""}"><small>${g.n} jog.</small>${pct(g.vitoria)}</div>`).join("")}</div>`}</div>`;
 
-    html += `<div class="bal-bloco"><h4>Panorama da pirâmide (este grupo contra inimigos equilibrados de cada degrau)</h4>${!res.panorama ? calculando : `
-        <table class="bal-tabela"><thead><tr><th>Degrau</th><th>Level</th><th>Contra 1</th><th>Contra 3</th></tr></thead><tbody>${res.panorama.map(r => `
+    html += `<div class="bal-bloco"><h4>Panorama da pirâmide (este grupo contra inimigos equilibrados de cada categoria)</h4>${!res.panorama ? calculando : `
+        <table class="bal-tabela"><thead><tr><th>Categoria</th><th>Level</th><th>Contra 1</th><th>Contra 3</th></tr></thead><tbody>${res.panorama.map(r => `
             <tr><td>${esc(r.nome)}${r.id === "ancestrais" ? " <span class=\"small\">(divino)</span>" : ""}</td><td>${r.nivel}</td>
             <td><span class="bal-pill vd-${veredito(r.um).id}">${pct(r.um)}</span></td>
             <td><span class="bal-pill vd-${veredito(r.tres).id}">${pct(r.tres)}</span></td></tr>`).join("")}</tbody></table>`}</div>`;
@@ -1794,7 +1801,7 @@ function balAplicar(t) {
     else if (k === "genN") balUI.genN = clamp(num(t.value, 0), 0, 12);
     else if (k === "genNivel") balUI.genNivel = clamp(num(t.value, 1), 1, 300);
     else if (k === "regua") { b.regua[t.dataset.d] = clamp(num(t.value, 1), 1, 300); agendarSalvar(); atualizarEquivalencias(t.dataset.d); }
-    else if (k === "origem" && l) { l.origem = t.value; l.patente = ""; balRenderizar(); return; }
+    else if (k === "origem" && l) { l.origem = t.value; l.patente = ""; if (t.value.indexOf("m:") === 0) l.nivel = nivelPadrao(infoModelo(t.value.slice(2))); balRenderizar(); return; }
     else if (k === "patente" && l) l.patente = t.value;
     else if (k === "nivel" && l) l.nivel = clamp(num(t.value, 1), 1, 300);
     else if (k === "qtd" && l) l.qtd = clamp(num(t.value, 1), 1, 30);
@@ -1902,16 +1909,14 @@ const ACOES = {
     "cb-hab": el => { const f = achar(dados.combate.atual), h = f && f.estado.habilidades[num(el.dataset.i, -1)]; if (h) usarHabilidade(f, h, false); },
     "cb-cond-rm": (el, id) => { const i = dados.combate.itens.find(x => x.id === id); if (i) { i.conds = i.conds.filter(c => c.id !== el.dataset.c); agendarSalvar(); renderCombate(); } },
 
-    "mod-sel": el => { modUI.sel = el.dataset.m; modUI.patente = ""; modUI.tipo = ""; modUI.nome = ""; atualizarModelo(); if (window.innerWidth < 900) $("modDetalhe").scrollIntoView({ block: "start" }); },
-    "mod-cat": el => { modUI.cat = el.dataset.v; renderModelos(); },
-    "mod-lado": el => { modUI.lado = el.dataset.v; renderModelos(); },
-    "mod-sorte": () => { const l = modelosFiltrados().filter(m => m.id !== modUI.sel); if (!l.length) return; modUI.sel = l[Math.floor(Math.random() * l.length)].id; modUI.patente = ""; modUI.tipo = ""; atualizarModelo(); },
+    "mod-sel": el => { modUI.sel = el.dataset.m; modUI.nivel = 0; modUI.patente = ""; modUI.nome = ""; atualizarModelo(); if (window.innerWidth < 900) $("modDetalhe").parentNode.scrollIntoView({ block: "start" }); },
+    "mod-nivel": el => { modUI.nivel = num(el.dataset.v, 1); $("modDetalhe").innerHTML = modeloDetalheHtml(); },
     "mod-criar": () => criarDoModelo(),
     "mod-rm": el => pedirConfirmacao(el, "mr:" + el.dataset.m, () => { dados.modelos = dados.modelos.filter(m => "p-" + m.id !== el.dataset.m); balUI.linhas = balUI.linhas.filter(l => l.origem !== "m:" + el.dataset.m); agendarSalvar(); renderModelos(); }),
 
     "bal-gerar": () => gerarEncontro(),
     "bal-mesa": () => encontroParaMesa(),
-    "bal-add": () => { balUI.linhas.push({ origem: "m:soldado", nivel: nivelDoGrupo(), patente: "", qtd: 1, dano: "" }); balRenderizar(); },
+    "bal-add": () => { balUI.linhas.push({ origem: "m:nativo", nivel: nivelDoGrupo(), patente: "", qtd: 1, dano: "" }); balRenderizar(); },
     "bal-rm": el => { balUI.linhas.splice(num(el.dataset.i, -1), 1); balRenderizar(); },
 
     "ranq-foto": el => { fotoDestino = { tipo: "elite", i: num(el.dataset.i, 0) }; $("fotoInput").click(); },

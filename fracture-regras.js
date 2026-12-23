@@ -34,7 +34,7 @@ const PERICIAS = [
     { chave: "enganacao", nome: "Enganação", atributo: "pre", uso: "mentir, distrair, disfarçar" },
     { chave: "adestramento", nome: "Adestramento", atributo: "pre", uso: "lidar com criaturas e aliados" },
     { chave: "magia", nome: "Magia", atributo: "von", uso: "acertar e controlar magias" },
-    { chave: "controle", nome: "Controle", atributo: "von", uso: "manter a calma e a influência estável" },
+    { chave: "controle", nome: "Controle", atributo: "von", uso: "manter a calma e o poder estável" },
     { chave: "pressentimento", nome: "Pressentimento", atributo: "von", uso: "sentir perigo e intenções" }
 ];
 // perícias da v5 que foram juntadas: a ficha fica com o maior nível entre as duas e os pontos da outra voltam
