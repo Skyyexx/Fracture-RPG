@@ -166,13 +166,12 @@ const atributoNomes = FR.NOMES_ATRIBUTOS;
 const periciasInfo = FR.PERICIAS;
 const execucaoOpts = ["Livre", "Reação", "Movimento", "Padrão", "Completa"];
 const alcanceOpts = ["Pessoal", "Toque", "A Distância"];
-const duracaoOpts = ["Instantânea", "1 rodada", "X rodadas", "Cena"];
 const TIPOS = { jogador: "Jogador", aliado: "Aliado", inimigo: "Inimigo" };
 const ABAS = ["mesa", "combate", "modelos", "encontro", "ranqueador", "regras", "config"];
 
 // Categorias da hierarquia, da base para o topo
 const DEGRAUS = Object.entries(FRModelos.CATEGORIAS).map(([id, c]) => ({ id, nome: c.nome, patamar: c.patamar })).reverse();
-let dados = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: true, ranqueador: ranqVazio(), balanco: balPadrao(), combate: FRCombate.novo(), cena: [], pedidos: {}, modelos: [] };
+let dados = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: true, ranqueador: ranqVazio(), balanco: balPadrao(), combate: FRCombate.novo(), cena: [], pedidos: {}, autoTurno: true, modelos: [] };
 let pronto = false;
 let saveTimeout = null;
 let pendente = null;
@@ -224,18 +223,14 @@ function completarEstado(est) {
     const simples = x => ({ nome: txt(x.nome), descricao: txt(x.descricao) });
     est.poderes = lista(est.poderes).map(simples);
     est.objetivos = lista(est.objetivos).map(simples);
-    est.habilidades = lista(est.habilidades).map(x => ({
-        nome: txt(x.nome), descricao: txt(x.descricao), execucao: txt(x.execucao), alcance: txt(x.alcance), duracao: txt(x.duracao),
-        duracaoValor: txt(x.duracaoValor), energia: txt(x.energia), dano: txt(x.dano), efeito: txt(x.efeito), alvos: txt(x.alvos), cond: txt(x.cond),
-        ngc: x.ngc && typeof x.ngc === "object" ? { descricao: txt(x.ngc.descricao), energia: txt(x.ngc.energia), dano: txt(x.ngc.dano) } : null
-    }));
+    est.habilidades = lista(est.habilidades).map(FRCombate.arrumarHabilidade);
     est.foto = fotoValida(est.foto);
     est.versao = FR.VERSAO;
     return est;
 }
 
 function normalizar(d) {
-    const out = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: !(d && d.semGrupoAberto === false), ranqueador: ranqNormalizar(d && d.ranqueador), balanco: balNormalizar(d && d.balanco), combate: FRCombate.novo(), cena: [], pedidos: {}, modelos: [] };
+    const out = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: !(d && d.semGrupoAberto === false), ranqueador: ranqNormalizar(d && d.ranqueador), balanco: balNormalizar(d && d.balanco), combate: FRCombate.novo(), cena: [], pedidos: {}, autoTurno: true, modelos: [] };
     if (!d || typeof d !== "object") return out;
     (Array.isArray(d.grupos) ? d.grupos : []).forEach(g => {
         if (g && typeof g === "object") out.grupos.push({ id: String(g.id || uid()), nome: String(g.nome || "Grupo"), aberto: g.aberto !== false });
@@ -264,6 +259,7 @@ function normalizar(d) {
     const ids = new Set(out.fichas.map(f => f.id));
     out.combate = FRCombate.normalizar(d.combate, ids);
     out.cena = (Array.isArray(d.cena) ? d.cena : []).filter(id => ids.has(id));
+    out.autoTurno = d.autoTurno !== false;
     if (d.pedidos && typeof d.pedidos === "object") Object.entries(d.pedidos).forEach(([k, p]) => { if (p && p.id) out.pedidos[k] = { id: txt(p.id), erro: txt(p.erro) }; });
     return out;
 }
@@ -326,11 +322,12 @@ function rolarDanoFicha(f, critico) {
     registrar(f, { titulo: "Dano", total: d.total, detalhe: d.detalhe, critico: !!critico });
 }
 function usarHabilidade(f, h, aprimorada) {
-    const v = aprimorada ? h.ngc : h, custo = Math.max(0, num(v.energia, 0)), r = resumo(f), nome = (h.nome || "Habilidade") + (aprimorada ? " (aprimorada)" : "");
+    const v = aprimorada ? h.ngc : h, e = FRCombate.efeitosDe(h, aprimorada), custo = Math.max(0, num(v.energia, 0)), r = resumo(f), nome = (h.nome || "Habilidade") + (aprimorada ? " (aprimorada)" : "");
     if (custo > r.energiaAtual) { msg(`Falta energia: custa ${custo} e ${r.nome} tem ${r.energiaAtual}.`); return; }
     if (custo) { setRecurso(f, "energia", r.energiaAtual - custo); sincronizarRecursos(f); agendarSalvar(); refrescarRecursos(f.id); }
-    const d = FR.rolarExpressao(v.dano);
-    if (d) registrar(f, { titulo: nome, total: d.total, detalhe: d.detalhe }); else msg(`${r.nome} usou ${nome}${custo ? ` (−${custo} de energia)` : ""}.`);
+    const rola = [["dano", e.dano], ["cura", e.cura]].filter(x => x[1]);
+    rola.forEach(([tipo, dados]) => { const d = FR.rolarExpressao(dados); registrar(f, { titulo: rola.length > 1 ? `${nome}, ${tipo}` : nome, total: d.total, detalhe: d.detalhe }); });
+    if (!rola.length) msg(`${r.nome} usou ${nome}${custo ? ` (−${custo} de energia)` : ""}.`);
 }
 
 function renderFeed() {
@@ -366,7 +363,7 @@ function recursosInner(f) {
     const r = resumo(f);
     return recursoHtml(f, "vida", "Vida", r.vidaAtual, r.vidaMax) + recursoHtml(f, "energia", "Energia", r.energiaAtual, r.energiaMax);
 }
-function fotoMini(r) { return r.foto ? `<img class="mini-foto" src="${esc(r.foto)}" alt="">` : `<div class="mini-foto">${esc((r.nome[0] || "?").toUpperCase())}</div>`; }
+function fotoMini(r) { return r.foto ? `<img class="mini-foto" src="${esc(FRMesa.fotoLeve(r.foto))}" alt="" decoding="async">` : `<div class="mini-foto">${esc((r.nome[0] || "?").toUpperCase())}</div>`; }
 function statsHtml(f, cb) {
     const b = (acao, rot, v) => `<button type="button" data-action="${acao}" data-id="${esc(f.id)}" title="Rolar"><small>${rot}</small><b>${v}</b></button>`;
     return `<div class="mini-stats">${b("rolar-ataque", "Ataque", FR.sinal(cb.ataque))}${b("rolar-dano", "Dano", esc(cb.danoTexto))}<div><small>Defesa</small><b>${cb.defesa}</b></div>${b("rolar-ini", "Iniciativa", FR.sinal(cb.iniciativa))}</div>`;
@@ -473,16 +470,17 @@ function habilidadesHtml(est) {
         const at = `data-list="habilidades" data-i="${i}"`;
         const sel = (p, lista) => `<select ${at} data-p="${p}"><option value="">Selecione</option>${lista.map(o => `<option value="${esc(o)}"${h[p] === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
         const inp = (rot, p, v, ph) => `<div class="field"><label>${rot}</label><input ${at} data-p="${p}" value="${esc(v)}" placeholder="${ph || ""}"></div>`;
-        const op = (rot, p, lista) => `<div class="field"><label>${rot}</label><select ${at} data-p="${p}">${lista.map(([v, n]) => `<option value="${v}"${h[p] === v ? " selected" : ""}>${n}</option>`).join("")}</select></div>`;
+        const alvos = `<div class="field"><label>Alvos</label><select ${at} data-p="alvos"><option value="">Um alvo</option><option${h.alvos === FRCombate.VARIOS ? " selected" : ""}>${FRCombate.VARIOS}</option></select></div>`;
         const ngc = h.ngc
             ? `<div class="ngc-secao"><div class="ngc-titulo"><span>Versão aprimorada</span><button type="button" class="botao-remover" data-action="rm-ngc" data-i="${i}" aria-label="Remover versão aprimorada">×</button></div>
                 <textarea ${at} data-p="ngc.descricao" rows="2" placeholder="O que muda nesta versão">${esc(h.ngc.descricao)}</textarea>
-                <div class="row" style="align-items: flex-end;">${inp("Gasto de energia", "ngc.energia", h.ngc.energia)}${inp("Dano ou cura", "ngc.dano", h.ngc.dano, "ex.: 3d8+4")}<button type="button" class="botao-ngc" data-action="usar-hab" data-ngc="1" data-i="${i}">Usar aprimorada</button></div></div>`
+                <div class="row" style="align-items: flex-end;">${inp("Gasto de energia", "ngc.energia", h.ngc.energia)}${inp("Dano", "ngc.dano", h.ngc.dano, "igual à normal")}${inp("Cura", "ngc.cura", h.ngc.cura, "igual à normal")}<button type="button" class="botao-ngc" data-action="usar-hab" data-ngc="1" data-i="${i}">Usar aprimorada</button></div></div>`
             : `<button type="button" class="botao-ngc" data-action="add-ngc" data-i="${i}">+ Versão aprimorada</button>`;
         return `<div class="card-dinamico habilidade-card">
             <div class="linha-topo"><input ${at} data-p="nome" placeholder="Nome da habilidade" value="${esc(h.nome)}"><button type="button" class="hab-usar" data-action="usar-hab" data-i="${i}">Usar${num(h.energia, 0) > 0 ? ` (${num(h.energia, 0)})` : ""}</button><button type="button" class="botao-remover" data-action="rm-item" ${at} aria-label="Remover habilidade">×</button></div>
             <textarea ${at} data-p="descricao" rows="2" placeholder="Descrição">${esc(h.descricao)}</textarea>
-            <div class="campos-habilidade"><div class="field"><label>Execução</label>${sel("execucao", execucaoOpts)}</div><div class="field"><label>Alcance</label>${sel("alcance", alcanceOpts)}</div><div class="field"><label>Duração</label>${sel("duracao", duracaoOpts)}</div>${h.duracao === "X rodadas" ? inp("Quantas rodadas", "duracaoValor", h.duracaoValor) : ""}${inp("Gasto de energia", "energia", h.energia)}${inp("Dano ou cura", "dano", h.dano, "ex.: 2d8+3")}${op("O número é", "efeito", [["", "Automático"], ["dano", "Dano"], ["cura", "Cura"], ["efeito", "Só efeito"]])}${op("Alvos", "alvos", [["", "Um alvo"], [FRCombate.VARIOS, FRCombate.VARIOS]])}${op("Condição que causa", "cond", [["", "Nenhuma"]].concat(FR.CONDICOES.map(k => [k.id, k.nome])))}</div>
+            <div class="campos-habilidade"><div class="field"><label>Execução</label>${sel("execucao", execucaoOpts)}</div><div class="field"><label>Alcance</label>${sel("alcance", alcanceOpts)}</div>${inp("Gasto de energia", "energia", h.energia)}${alvos}</div>
+            ${FRUI.efeitosHtml(h, campo => `${at} data-p="${campo}"`)}
             <div>${ngc}</div></div>`;
     }).join("");
 }
@@ -663,8 +661,10 @@ function confirmarCrop() {
 /* ---------- Salvamento ---------- */
 
 async function salvar() {
+    clearTimeout(saveTimeout);
+    saveTimeout = null;
     try {
-        await armazenamento.set(STORAGE_KEY, JSON.stringify(dados));
+        await armazenamento.set(STORAGE_KEY, JSON.stringify(Object.assign({}, dados, { salvoEm: Date.now() })));
         const agora = new Date();
         marcarStatus(`salvo às ${String(agora.getHours()).padStart(2, "0")}:${String(agora.getMinutes()).padStart(2, "0")}`, true);
     } catch (err) {
@@ -677,8 +677,10 @@ function agendarSalvar() {
     if (!pronto) return;
     marcarStatus("salvando…", false);
     clearTimeout(saveTimeout);
-    saveTimeout = setTimeout(salvar, 400);
+    saveTimeout = setTimeout(salvar, dados.combate.fase === "livre" ? 400 : 1500);
 }
+// Fechou ou recarregou antes da hora: salva o que estava esperando
+window.addEventListener("pagehide", () => { if (saveTimeout) salvar(); });
 
 function mudou() {
     agendarSalvar();
@@ -1169,6 +1171,7 @@ function contarOnline() { const n = dados.fichas.filter(estaOnline).length; nuve
 
 // O que o motor precisa saber de cada ficha
 const mundo = {
+    get auto() { return dados.autoTurno; },
     achar(id) {
         const f = achar(id);
         if (!f) return null;
@@ -1198,7 +1201,8 @@ function jogoMudou() {
     const ids = [...sujas];
     sujas.clear();
     ids.forEach(id => { const f = achar(id); if (f) { sincronizarRecursos(f); refrescarRecursos(id); } });
-    if (pronto) salvar(); // na hora: se o painel recarregar, o combate continua de onde estava
+    salvarCombate();
+    agendarSalvar();
     renderCombate();
 }
 
@@ -1206,6 +1210,20 @@ function passarTurno(dir) {
     const c = dados.combate, quem = achar(c.atual), fim = FRCombate.passar(c, mundo, dir);
     if (fim.length && quem) msg(`${resumo(quem).nome}: acabou ${fim.join(", ")}.`);
     jogoMudou();
+}
+
+// Depois da ação, o turno passa sozinho. Quem conta o tempo é este painel.
+let passagemChave = "", passagemTimer = null;
+function agendarPassagem() {
+    const p = dados.autoTurno && !jogo.passivo ? FRCombate.passagem(dados.combate, mundo) : null, chave = p ? p.chave : "";
+    if (chave === passagemChave) return;
+    clearTimeout(passagemTimer);
+    passagemChave = chave;
+    if (p) passagemTimer = setTimeout(() => {
+        const agora = dados.autoTurno && !jogo.passivo ? FRCombate.passagem(dados.combate, mundo) : null;
+        passagemChave = "";
+        if (agora && agora.chave === chave) passarTurno(1); else agendarPassagem();
+    }, p.ms);
 }
 
 // Executa um pedido, venha de uma ficha ou dos cliques do mestre
@@ -1217,6 +1235,7 @@ function executar(p) {
         FRCombate.avancarFase(c, mundo, false);
     } else if (p.tipo === "carta") r = c.fase === "mao" ? FRCombate.escolherCarta(c, mundo, p.de, txt(p.nome)) : { erro: "A escolha das cartas já passou." };
     else if (p.tipo === "passar") { if (c.fase === "turnos" && c.atual === p.de) { passarTurno(1); r = {}; } else r = { erro: "O turno já passou." }; }
+    else if (p.tipo === "dispensar") r = FRCombate.dispensar(c, mundo, p.de);
     else if (p.tipo === "responder") r = FRCombate.responder(c, mundo, p.de, p.resposta, p.evento);
     else if (p.tipo === "agir") r = FRCombate.agir(c, mundo, p.de, { tipo: p.acao, alvos, habNome: p.habNome, aprimorada: !!p.aprimorada, pericia: p.pericia, modo: p.modo, mod: p.mod });
     if (r.evento) {
@@ -1226,6 +1245,25 @@ function executar(p) {
         renderFeed();
     }
     return r;
+}
+
+/* O painel inteiro tem as fotos e pesa para salvar a cada golpe. O combate vai na hora em um registro pequeno,
+   e o resto logo depois: se o painel recarregar, continua de onde estava. */
+const COMBATE_KEY = "painel-mestre-fracture-combate";
+function salvarCombate() {
+    if (!pronto) return;
+    const rec = {};
+    idsNaMesa().forEach(id => { const c = achar(id).estado.campos; rec[id] = [c.vidaAtual, c.energiaAtual, c.impetoGasto]; });
+    armazenamento.set(COMBATE_KEY, JSON.stringify({ em: Date.now(), combate: dados.combate, cena: dados.cena, pedidos: dados.pedidos, autoTurno: dados.autoTurno, rec })).catch(err => console.error("Erro ao salvar o combate:", err));
+}
+async function recuperarCombate(salvoEm) {
+    try {
+        const c = JSON.parse(await armazenamento.get(COMBATE_KEY) || "null");
+        if (!c || !(c.em > num(salvoEm, 0))) return;
+        const n = normalizar(Object.assign({}, dados, { combate: c.combate, cena: c.cena, pedidos: c.pedidos, autoTurno: c.autoTurno }));
+        dados.combate = n.combate; dados.cena = n.cena; dados.pedidos = n.pedidos; dados.autoTurno = n.autoTurno;
+        Object.entries(c.rec || {}).forEach(([id, [v, e, i]]) => { const f = achar(id); if (f) Object.assign(f.estado.campos, { vidaAtual: txt(v), energiaAtual: txt(e), impetoGasto: txt(i) }); });
+    } catch (err) { console.error("Erro ao recuperar o combate:", err); }
 }
 
 /* ---------- Pedidos que chegam das fichas ---------- */
@@ -1340,6 +1378,7 @@ function renderCombate() {
     dados.cena = dados.cena.filter(id => achar(id));
     $("badgeCombate").innerText = c.fase === "livre" ? "" : c.fase === "turnos" ? c.rodada : "•";
     agendarPublicacao();
+    agendarPassagem();
     if (el.closest(".aba").hidden) return;
     $("mesaJogo").hidden = jogo.passivo;
     if (jogo.passivo) { el.innerHTML = `<div class="box"><h2>A mesa está em outro painel</h2><p>Um painel aberto depois deste assumiu o combate desta mesa. Use só um de cada vez. Para voltar a usar este, recarregue a página.</p></div>`; return; }
@@ -1368,11 +1407,11 @@ function controleHtml() {
             <input type="number" data-ini="${id}" value="${i.ini === null ? "" : i.ini}" placeholder="?" aria-label="Iniciativa de ${esc(r.nome)}">
             <div><strong>${esc(r.nome)}</strong><span class="small">Defesa ${r.cb.defesa + extra}${extra ? ` (${FR.sinal(extra)})` : ""}, ataque ${FR.sinal(r.cb.ataque + FRCombate.somaCond(i, "atq"))}${r.cb.acoes > 1 ? `, ${r.cb.acoes} ações` : ""}, energia ${r.energiaAtual}${falta}</span></div>
             <div class="t-vida"><div class="recurso-linha"><input type="number" class="num" data-action="set-vida" data-id="${id}" value="${r.vidaAtual}" aria-label="Vida de ${esc(r.nome)}"><span class="max">/ ${r.vidaMax}</span><div class="ajustes">${[-5, -1, 1, 5].map(d => `<button type="button" class="btn-mini neutro" data-action="ajuste" data-rec="vida" data-delta="${d}" data-id="${id}">${d > 0 ? "+" : "−"}${Math.abs(d)}</button>`).join("")}</div></div><div class="bar"><div class="fill" style="width:${r.vidaAtual / r.vidaMax * 100}%"></div></div></div>
-            <div class="conds">${i.conds.map(x => { const k = FR.CONDICOES.find(y => y.id === x.id); return `<button type="button" class="cond${k.bom ? " bom" : ""}" data-action="cb-cond-rm" data-id="${id}" data-c="${x.id}" title="${esc(k.efeito)} Clique para tirar.">${k.nome}${x.rod ? ` ${x.rod}` : ""} ×</button>`; }).join("")}<select data-cond="${id}" aria-label="Adicionar condição"><option value="">+ Condição</option>${FR.CONDICOES.map(k => `<option value="${k.id}">${k.nome}</option>`).join("")}</select></div>
+            <div class="conds">${i.conds.map(x => { const k = FRCombate.info(x); return `<button type="button" class="cond${k.bom ? " bom" : ""}" data-action="cb-cond-rm" data-id="${id}" data-c="${x.id}" title="${esc(k.efeito)} Clique para tirar.">${k.nome}${x.rod ? ` ${x.rod}` : ""} ×</button>`; }).join("")}<select data-cond="${id}" aria-label="Adicionar condição"><option value="">+ Condição</option>${FR.CONDICOES.map(k => `<option value="${k.id}">${k.nome}</option>`).join("")}</select></div>
             <button type="button" class="botao-remover" data-action="cb-sair" data-id="${id}" title="Tirar do combate" aria-label="Tirar do combate">×</button></div>`;
     }).join("");
     const passos = c.fase === "iniciativa" ? `<button type="button" class="cheio" data-action="cb-forcar">Girar por quem falta</button>` : c.fase === "mao" ? `<button type="button" class="cheio" data-action="cb-forcar">Começar sem esperar</button>` : `<button type="button" class="neutro" data-action="cb-voltar">Voltar turno</button><button type="button" class="cheio" data-action="cb-proximo">Próximo turno</button>`;
-    return `<div class="barra-acoes" style="margin-top: 16px;"><span class="rodada">${c.fase === "turnos" ? `Rodada ${c.rodada}` : c.fase === "mao" ? "Escolha das cartas" : "Iniciativa"}</span><span class="espaco"></span>${passos}<button type="button" class="neutro" data-action="cb-fim">Encerrar combate</button></div>
+    return `<div class="barra-acoes" style="margin-top: 16px;"><span class="rodada">${c.fase === "turnos" ? `Rodada ${c.rodada}` : c.fase === "mao" ? "Escolha das cartas" : "Iniciativa"}</span><span class="espaco"></span>${passos}<button type="button" class="neutro" data-action="cb-auto" aria-pressed="${dados.autoTurno}" title="Depois da ação, passa para a próxima pessoa sozinho">Passar sozinho: ${dados.autoTurno ? "ligado" : "desligado"}</button><button type="button" class="neutro" data-action="cb-fim">Encerrar combate</button></div>
         <div>${linhas}</div>
         ${fora.length ? `<div class="barra-acoes" style="margin-top: 14px;"><select id="cbEntrar" style="width: auto;" aria-label="Quem entra">${fora.map(f => `<option value="${esc(f.id)}">${esc(resumo(f).nome)}</option>`).join("")}</select><button type="button" class="neutro" data-action="cb-entrar">Colocar no combate</button></div>` : ""}`;
 }
@@ -2004,11 +2043,11 @@ const ACOES = {
         const f = fichaAberta();
         if (!f) return;
         const lista = el.dataset.list;
-        f.estado[lista].push(lista === "habilidades" ? { nome: "", descricao: "", execucao: "", alcance: "", duracao: "", duracaoValor: "", energia: "", dano: "", ngc: null } : { nome: "", descricao: "" });
+        f.estado[lista].push(lista === "habilidades" ? FRCombate.arrumarHabilidade({}) : { nome: "", descricao: "" });
         atualizarLista(lista); agendarSalvar();
     },
     "rm-item": el => { const f = fichaAberta(); if (!f) return; f.estado[el.dataset.list].splice(num(el.dataset.i, -1), 1); atualizarLista(el.dataset.list); agendarSalvar(); },
-    "add-ngc": el => { const f = fichaAberta(), h = f && f.estado.habilidades[num(el.dataset.i, -1)]; if (h) { h.ngc = { descricao: "", energia: "", dano: "" }; atualizarLista("habilidades"); agendarSalvar(); } },
+    "add-ngc": el => { const f = fichaAberta(), h = f && f.estado.habilidades[num(el.dataset.i, -1)]; if (h) { h.ngc = { descricao: "", energia: "", dano: "", cura: "" }; atualizarLista("habilidades"); agendarSalvar(); } },
     "rm-ngc": el => { const f = fichaAberta(), h = f && f.estado.habilidades[num(el.dataset.i, -1)]; if (h) { h.ngc = null; atualizarLista("habilidades"); agendarSalvar(); } },
     "foto-escolher": () => { fotoDestino = null; $("fotoInput").click(); },
     "foto-remover": () => { const f = fichaAberta(); if (!f) return; f.estado.foto = ""; $("sf-fotowrap").innerHTML = fotoInner(f.estado); agendarSalvar(); },
@@ -2024,9 +2063,10 @@ const ACOES = {
     "cb-forcar": () => { FRCombate.avancarFase(dados.combate, mundo, true); jogoMudou(); },
     "cb-entrar": () => { FRCombate.entrar(dados.combate, mundo, $("cbEntrar").value); jogoMudou(); },
     "cb-sair": (el, id) => { FRCombate.sair(dados.combate, mundo, id); dados.cena = dados.cena.filter(x => x !== id); jogoMudou(); },
+    "cb-auto": () => { dados.autoTurno = !dados.autoTurno; jogoMudou(); },
     "cb-proximo": () => passarTurno(1),
     "cb-voltar": () => passarTurno(-1),
-    "cb-fim": el => pedirConfirmacao(el, "cb-fim", () => { dados.cena = dados.combate.itens.map(i => i.id).filter(id => achar(id) && !estaOnline(achar(id))); FRCombate.encerrar(dados.combate); jogoMudou(); msg("Combate encerrado."); }),
+    "cb-fim": el => pedirConfirmacao(el, "cb-fim", () => { dados.cena = dados.combate.itens.map(i => i.id).filter(id => achar(id) && !estaOnline(achar(id))); FRCombate.encerrar(dados.combate, mundo); jogoMudou(); msg("Combate encerrado."); }),
     "cb-cond-rm": (el, id) => { const i = FRCombate.item(dados.combate, id); if (i) { i.conds = i.conds.filter(c => c.id !== el.dataset.c); jogoMudou(); } },
 
     "mod-sel": el => { modUI.sel = el.dataset.m; modUI.nivel = 0; modUI.patente = ""; modUI.nome = ""; atualizarModelo(); if (window.innerWidth < 900) $("modDetalhe").parentNode.scrollIntoView({ block: "start" }); },
@@ -2114,7 +2154,7 @@ document.addEventListener("change", e => {
     if (f && d.stat) { mudarAtributo(f, d.stat, t.value); return; }
     if (f && d.k === "nivel") { t.value = f.estado.campos.nivel; return; }
     if (f && t.tagName === "SELECT" && d.k !== undefined) { editarCampo(f, t); return; }
-    if (f && d.list) { setPropLista(f.estado, d.list, num(d.i, -1), d.p, t.value); if (d.p === "duracao" || d.p === "energia") atualizarLista("habilidades"); agendarSalvar(); return; }
+    if (f && d.list) { setPropLista(f.estado, d.list, num(d.i, -1), d.p, t.value); if (d.p === "energia") atualizarLista("habilidades"); agendarSalvar(); return; }
 
     const id = d.id;
     if (d.action === "renomear-grupo") { const g = dados.grupos.find(x => x.id === id); if (g) { g.nome = t.value.trim() || g.nome; mudou(); } }
@@ -2257,6 +2297,7 @@ async function iniciar() {
             // guarda o painel antigo inteiro antes de converter
             if (num(d.versao, 0) < FR.VERSAO) await armazenamento.set(ANTIGO_KEY, salvo);
             dados = normalizar(d);
+            await recuperarCombate(d.salvoEm);
             marcarStatus("painel carregado", true);
         }
     } catch (err) {

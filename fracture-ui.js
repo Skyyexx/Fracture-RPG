@@ -108,6 +108,52 @@ function regras(el, mestre) {
     desenhar();
 }
 
-window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar, regras };
+/* O que a habilidade faz: dano, cura, buff e debuff, cada um com os seus campos.
+   at(campo) devolve os atributos que ligam o campo à ficha de cada página. */
+function efeitosHtml(h, at) {
+    const escapar = v => String(v || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const op = (lista, sel) => lista.map(([v, n]) => `<option value="${v}"${v === sel ? " selected" : ""}>${n}</option>`).join("");
+    const linha = (id, abre, html) => `<div class="ef-linha" data-cor="${id}" data-ef-linha="${id}"${abre ? "" : " hidden"}>${html}</div>`;
+    const numero = (id, rot, ph) => linha(id, h[id], `<div class="field"><label>${rot}</label><input ${at(id)} data-ef-dados placeholder="${ph}" value="${escapar(h[id])}"></div><small data-ef-media></small>`);
+    const efeito = (id, rot, bom, nota) => {
+        const comNumero = FRCombate.EFEITOS.filter(e => bom || !e.soBuff).map(e => [e.id, e.nome]), cond = FR.CONDICOES.filter(c => !!c.bom === bom).map(c => [c.id, c.nome]);
+        const temNumero = !h[id] || comNumero.some(e => e[0] === h[id]);
+        return linha(id, h[id], `<div class="field"><label>${rot}</label><select ${at(id)} data-ef-tipo><option value="">Escolha</option><optgroup label="Com número">${op(comNumero, h[id])}</optgroup><optgroup label="Condições">${op(cond, h[id])}</optgroup></select></div>
+            <div class="field" data-ef-valor${temNumero ? "" : " hidden"}><label>${bom ? "Quanto aumenta" : "Quanto diminui"}</label><input type="number" min="1" max="${bom ? 50 : 10}" ${at(id + "Valor")} placeholder="2" value="${escapar(h[id + "Valor"])}"></div><small>${nota}</small>`);
+    };
+    const chip = (id, rot) => `<button type="button" class="chip" data-cor="${id}" data-ef="${id}" aria-pressed="${!!h[id]}">${rot}</button>`;
+    return `<div class="ef"><div class="ef-chips"><span>O que ela faz:</span>${chip("dano", "Dano")}${chip("cura", "Cura")}${chip("buff", "Buff")}${chip("debuff", "Debuff")}</div>
+        ${numero("dano", "Dano", "ex.: 2d8+3")}${numero("cura", "Cura", "ex.: 2d6+2")}
+        ${efeito("buff", "O que melhora", true, "Vai para o aliado que você escolher. Se o alvo for um inimigo, fica com você quando acertar.")}${efeito("debuff", "O que piora", false, "Vai para o inimigo quando você acertar.")}
+        <div class="ef-linha" data-cor="tempo" data-ef-linha="duracao"${h.buff || h.debuff || h.duracao ? "" : " hidden"}><div class="field"><label>Quanto tempo dura</label><select ${at("duracao")} data-ef-tempo>${op([["", "1 rodada (padrão)"], ["Instantânea", "Instantânea"], ["1 rodada", "1 rodada"], ["X rodadas", "Mais de uma rodada"], ["Cena", "A cena toda"]], h.duracao)}</select></div>
+            <div class="field" data-ef-rodadas${h.duracao === "X rodadas" ? "" : " hidden"}><label>Quantas rodadas</label><input type="number" min="1" max="99" ${at("duracaoValor")} placeholder="2" value="${escapar(h.duracaoValor)}"></div></div></div>`;
+}
+function efeitosMedia(no) {
+    no.querySelectorAll("[data-ef-dados]").forEach(x => {
+        const l = FR.lerDados(x.value), s = x.closest("[data-ef-linha]").querySelector("[data-ef-media]");
+        s.textContent = l ? `Em média ${Math.round(FR.mediaDados(x.value))}.` : x.value.trim() ? "Escreva como 2d8+3." : "";
+    });
+}
+// Abre e fecha as partes do formulário. Vale para qualquer habilidade da página.
+document.addEventListener("click", e => {
+    const b = e.target.closest("[data-ef]");
+    if (!b) return;
+    const ef = b.closest(".ef"), liga = b.getAttribute("aria-pressed") !== "true", linha = ef.querySelector(`[data-ef-linha="${b.dataset.ef}"]`), campo = linha.querySelector("input, select");
+    b.setAttribute("aria-pressed", String(liga));
+    linha.hidden = !liga;
+    if (liga) campo.focus();
+    else if (campo.value) { campo.value = ""; campo.dispatchEvent(new Event(campo.tagName === "SELECT" ? "change" : "input", { bubbles: true })); if (campo.tagName === "SELECT") campo.dispatchEvent(new Event("input", { bubbles: true })); }
+    const dura = ef.querySelector('[data-ef-linha="duracao"]');
+    dura.hidden = !(["buff", "debuff"].some(x => ef.querySelector(`[data-ef="${x}"]`).getAttribute("aria-pressed") === "true") || dura.querySelector("select").value);
+});
+document.addEventListener("input", e => {
+    const t = e.target, ef = t.closest && t.closest(".ef");
+    if (!ef) return;
+    if (t.dataset.efDados !== undefined) efeitosMedia(ef);
+    if (t.dataset.efTempo !== undefined) ef.querySelector("[data-ef-rodadas]").hidden = t.value !== "X rodadas";
+    if (t.dataset.efTipo !== undefined) t.closest("[data-ef-linha]").querySelector("[data-ef-valor]").hidden = !!t.value && !FRCombate.EFEITOS.some(x => x.id === t.value);
+});
+
+window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar, regras, efeitosHtml, efeitosMedia };
 criarFundo();
 })();

@@ -16,24 +16,55 @@ const MAX_EVENTOS = 14;
 function novo() { return { fase: "livre", cid: "", rodada: 1, turno: 0, atual: "", itens: [], eventos: [], serie: 0 }; }
 
 function item(c, id) { return c.itens.find(i => i.id === id) || null; }
-function condicoes(it) { return it.conds.map(x => FR.CONDICOES.find(k => k.id === x.id)).filter(Boolean); }
+
+// Efeitos com número, que cada um monta na habilidade. No combate viram { id: "+defesa", v: 3, rod: 2 }.
+const EFEITOS = [
+    { id: "ataque", nome: "Ataque", campo: "atq" }, { id: "defesa", nome: "Defesa", campo: "def" }, { id: "dano", nome: "Dano", campo: "danoMais" },
+    { id: "testes", nome: "Perícias", campo: "testes" }, { id: "regen", nome: "Vida por turno", campo: "regen", soBuff: true }
+];
+// Nome e números de uma condição ou de um efeito. Nulo se não existe.
+function info(x) {
+    const id = String((x && x.id) || ""), e = EFEITOS.find(k => k.id === id.slice(1)), sinal = id[0];
+    if (!e || (sinal !== "+" && sinal !== "-")) return FR.CONDICOES.find(k => k.id === id) || null;
+    const v = FR.clamp(num(x.v, 1), 1, e.id === "regen" ? 50 : 10) * (sinal === "+" ? 1 : -1);
+    return { id, nome: `${e.nome} ${FR.sinal(v)}`, bom: v > 0, [e.campo]: v, efeito: `${FR.sinal(v)} em ${e.nome.toLowerCase()}.` };
+}
+function condicoes(it) { return it.conds.map(info).filter(Boolean); }
 function somaCond(it, campo) { return condicoes(it).reduce((s, x) => s + (x[campo] || 0), 0); }
 function fatorDano(it) { return condicoes(it).reduce((s, x) => s * (x.dano || 1), 1); }
-// Só estas duas mexem também em perícias
-function somaTestes(it) { return condicoes(it).filter(x => x.id === "envenenado" || x.id === "inspirado").reduce((s, x) => s + x.atq, 0); }
+// Só estas duas condições mexem também em perícias
+function somaTestes(it) { return somaCond(it, "testes") + condicoes(it).filter(x => x.id === "envenenado" || x.id === "inspirado").reduce((s, x) => s + x.atq, 0); }
 
 /* ---------- habilidades ---------- */
 
-// Dano, cura ou só efeito. Quem não escolheu na ficha recebe um palpite pelo texto.
-function tipoHabilidade(h) {
-    if (h.efeito === "dano" || h.efeito === "cura" || h.efeito === "efeito") return h.efeito;
-    if (!FR.lerDados(h.dano)) return "efeito";
-    return /\b(cura|curar|recupera|regenera|restaura)/i.test(`${h.nome} ${h.descricao}`) ? "cura" : "dano";
+// Deixa a habilidade no formato atual: dano, cura, buff e debuff separados. Aceita as de versões anteriores.
+function arrumarHabilidade(h) {
+    const t = v => v === undefined || v === null ? "" : String(v);
+    const n = { nome: t(h.nome), descricao: t(h.descricao), execucao: t(h.execucao), alcance: t(h.alcance), alvos: t(h.alvos), duracao: t(h.duracao), duracaoValor: t(h.duracaoValor), energia: t(h.energia), dano: t(h.dano), cura: t(h.cura), buff: t(h.buff), buffValor: t(h.buffValor), debuff: t(h.debuff), debuffValor: t(h.debuffValor), ngc: null };
+    const g = h.ngc && typeof h.ngc === "object" ? h.ngc : null;
+    if (g) n.ngc = { descricao: t(g.descricao), energia: t(g.energia), dano: t(g.dano), cura: t(g.cura) };
+    if (h.cura === undefined) {
+        // formato anterior: um número só, que podia ser dano ou cura, e uma condição
+        const ehCura = h.efeito === "cura" || (!h.efeito && /\b(cura|curar|recupera|regenera|restaura)/i.test(`${n.nome} ${n.descricao}`));
+        if (ehCura) { n.cura = n.dano; n.dano = ""; if (n.ngc) { n.ngc.cura = n.ngc.dano; n.ngc.dano = ""; } }
+        const c = FR.CONDICOES.find(k => k.id === h.cond);
+        if (c) n[c.bom ? "buff" : "debuff"] = c.id;
+    }
+    return n;
 }
+// O que a habilidade (ou a versão aprimorada dela) faz de verdade no combate
+function efeitosDe(h, apr) {
+    const v = apr && h.ngc ? h.ngc : h, rod = rodadasDe(h), numero = campo => FR.lerDados(v[campo]) ? v[campo] : FR.lerDados(h[campo]) ? h[campo] : "";
+    const cond = (id, valor, sinal) => { if (!id) return null; const x = EFEITOS.some(e => e.id === id) ? { id: sinal + id, v: FR.clamp(num(valor, 2), 1, id === "regen" ? 50 : 10), rod } : { id, rod }; return info(x) ? x : null; };
+    return { dano: numero("dano"), cura: numero("cura"), buff: cond(h.buff, h.buffValor, "+"), debuff: cond(h.debuff, h.debuffValor, "-") };
+}
+function tipoHabilidade(h, apr) { const e = efeitosDe(h, apr); return e.dano ? "dano" : e.cura ? "cura" : e.debuff && !e.buff ? "debuff" : "efeito"; }
 function rodadasDe(h) { return h.duracao === "Cena" ? 0 : h.duracao === "X rodadas" ? FR.clamp(num(h.duracaoValor, 1), 1, 99) : 1; }
 function habilidadesValidas(est) { return est.habilidades.map((h, i) => ({ h, i })).filter(x => String(x.h.nome || "").trim()); }
 
 const VARIOS = "Vários alvos";
+const DESVIAR = -5; // desviar evita tudo, então é mais difícil que bloquear
+const ESPERA_TURNO = 2600, ESPERA_NPC = 6000, ESPERA_JOGADOR = 12000;
 
 // Índices das habilidades que a pessoa pode usar no combate. NPC usa todas.
 function maoDe(c, f) {
@@ -51,7 +82,7 @@ function sortearMao(f, rng) {
 
 /* ---------- começo do combate ---------- */
 
-function criarItem(id) { return { id, ini: null, conds: [], mao: null, acoes: 1, mov: 1, reacao: true }; }
+function criarItem(id) { return { id, ini: null, conds: [], mao: null, acoes: 1, mov: 1, livre: 1, reacao: true }; }
 
 function chamarIniciativa(c, m, ids, rng) {
     Object.assign(c, novo(), { fase: "iniciativa", cid: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), serie: c.serie, eventos: [] });
@@ -119,9 +150,22 @@ function sair(c, m, id) {
     if (c.fase === "turnos" && c.atual === id && c.itens.length > 1) passar(c, m, 1);
     c.itens = c.itens.filter(i => i.id !== id);
     if (c.atual === id) c.atual = c.itens.length ? c.itens[0].id : "";
-    if (!c.itens.length) encerrar(c); else avancarFase(c, m, false);
+    if (!c.itens.length) encerrar(c, m); else avancarFase(c, m, false);
 }
-function encerrar(c) { const s = c.serie, ev = c.eventos; Object.assign(c, novo(), { serie: s, eventos: ev }); }
+// Depois da luta, os jogadores recuperam toda a vida, a energia e o ímpeto. Combate cancelado antes do primeiro turno não conta.
+function encerrar(c, m) {
+    if (c.fase === "turnos") {
+        const alvos = [];
+        c.itens.forEach(i => {
+            const f = m.achar(i.id);
+            if (!f || f.lado !== "jogador") return;
+            if (f.vida < f.vidaMax) alvos.push({ id: f.id, ok: true, cura: f.vidaMax - f.vida });
+            m.mudar(f.id, { vida: f.vidaMax, energia: f.energiaMax, impetoGasto: 0 });
+        });
+        registrar(c, { de: "", tipo: "aviso", titulo: "Fim do combate", alvos, texto: "Fim do combate. Os jogadores recuperaram toda a vida, a energia e o ímpeto." });
+    }
+    const s = c.serie, ev = c.eventos; Object.assign(c, novo(), { serie: s, eventos: ev });
+}
 
 /* ---------- turnos ---------- */
 
@@ -132,7 +176,15 @@ function comecarTurno(c, m) {
     if (!f) return;
     it.acoes = condicoes(it).some(x => x.perdeAcao) ? 0 : FR.combate(f.estado).acoes;
     it.mov = 1;
+    it.livre = 1;
     it.reacao = true;
+    if (!it.acoes) registrar(c, { de: f.id, tipo: "aviso", titulo: "Atordoado", alvos: [], texto: `${f.nome} está atordoado e perde a ação.` });
+    const regen = somaCond(it, "regen"), sobe = Math.min(f.vidaMax - f.vida, regen);
+    if (sobe > 0) {
+        m.mudar(f.id, { vida: f.vida + sobe });
+        f.vida += sobe;
+        registrar(c, { de: f.id, tipo: "aviso", titulo: "Vida por turno", alvos: [{ id: f.id, ok: true, cura: sobe }], texto: `${f.nome} recuperou ${sobe} de vida.` });
+    }
     if (it.conds.some(x => x.id === "sangrando")) {
         const dano = Math.max(2, Math.ceil(f.vidaMax * 0.05));
         m.mudar(f.id, { vida: Math.max(0, f.vida - dano) });
@@ -148,7 +200,7 @@ function passar(c, m, dir) {
     // no fim do turno, as condições de quem agiu perdem 1 rodada (0 = até o mestre tirar)
     if (dir > 0) {
         const it = c.itens[k];
-        it.conds = it.conds.filter(x => { if (x.rod === 0) return true; x.rod--; if (x.rod <= 0) { fim.push(FR.CONDICOES.find(y => y.id === x.id).nome); return false; } return true; });
+        it.conds = it.conds.filter(x => { if (x.rod === 0 || x.t === c.turno) return true; x.rod--; if (x.rod <= 0) { fim.push(info(x).nome); return false; } return true; });
     }
     for (let p = 0; p < n; p++) {
         k += dir;
@@ -176,14 +228,16 @@ function registrar(c, ev) {
 
 function defesaDe(c, f) { const it = item(c, f.id); return FR.combate(f.estado).defesa + (it ? somaCond(it, "def") : 0); }
 
-function porCondicao(it, id, rod) { it.conds = it.conds.filter(x => x.id !== id).concat([{ id, rod }]); }
+// x: { id, rod, v }. O mesmo efeito não acumula: vale o mais novo.
+// O que a pessoa ganha no próprio turno só começa a contar no turno seguinte dela.
+function porCondicao(c, it, x) { it.conds = it.conds.filter(y => y.id !== x.id).concat([Object.assign({}, x, it.id === c.atual ? { t: c.turno } : {})]); }
 
 // O que a ação gasta do turno. Devolve uma mensagem quando não dá.
 function custoDoTurno(c, it, execucao) {
     const vez = c.atual === it.id;
     if (execucao === "Reação") { if (!it.reacao) return "A reação desta rodada já foi usada."; it.reacao = false; return ""; }
     if (!vez) return "Ainda não é a sua vez.";
-    if (execucao === "Livre") return "";
+    if (execucao === "Livre") { if (!it.livre) return "Só dá para usar uma habilidade livre por turno."; it.livre--; return ""; }
     if (execucao === "Movimento") { if (!it.mov) return "O movimento deste turno já foi usado."; it.mov--; return ""; }
     if (!it.acoes) return condicoes(it).some(x => x.perdeAcao) ? "Atordoado perde a ação deste turno." : "A ação deste turno já foi usada.";
     if (execucao === "Completa") { if (!it.mov) return "Ação completa precisa do movimento também."; it.mov--; }
@@ -204,21 +258,35 @@ function resolverGolpe(c, m, ev, ids) {
                 const r = ev.golpe.arma ? FR.rolarDano(FR.combate(m.achar(ev.de).estado), {}) : FR.rolarExpressao(ev.golpe.dados);
                 ev.golpe.rolado = r.total; ev.golpe.detalhe = r.detalhe;
             }
-            reg.dano = Math.max(1, Math.ceil(ev.golpe.rolado * fatorDano(it) * (ev.critico ? 1.5 : 1)));
+            reg.dano = Math.max(1, Math.ceil((ev.golpe.rolado + somaCond(it, "danoMais")) * fatorDano(it) * (ev.critico ? 1.5 : 1)));
             reg.antes = f.vida;
             m.mudar(id, { vida: Math.max(0, f.vida - reg.dano) });
             reg.caiu = f.vida - reg.dano <= 0;
         }
-        if (ok && ev.cond && !reg.caiu) { porCondicao(ia, ev.cond.id, ev.cond.rod); reg.cond = ev.cond.id; }
+        if (ok && ev.cond && !reg.caiu) { porCondicao(c, ia, ev.cond); reg.condId = ev.cond.id; reg.cond = info(ev.cond).nome; }
         ev.alvos = ev.alvos.filter(x => x.id !== id).concat([reg]);
     });
     ev.sucesso = ev.alvos.some(a => a.ok);
+    // habilidade que também cura ou fortalece: acertou o inimigo, quem usou ganha
+    if (ev.sucesso && ev.ganho) { ev.alvos.push(ajudar(c, m, ev, ev.de, ev.ganho, item(c, ev.de))); ev.ganho = null; }
+}
+
+// Cura e buff, que não precisam acertar
+function ajudar(c, m, ev, id, e, ia) {
+    const a = m.achar(id), reg = { id, ok: true };
+    if (e.cura) {
+        if (!ev.curou) { const r = FR.rolarExpressao(e.cura); ev.curou = r.total; ev.detalheCura = r.detalhe; }
+        reg.cura = Math.max(0, Math.min(a.vidaMax, a.vida + ev.curou) - a.vida);
+        if (reg.cura) m.mudar(id, { vida: a.vida + reg.cura });
+    }
+    if (e.buff) { porCondicao(c, ia, e.buff); reg.cond = info(e.buff).nome; }
+    return reg;
 }
 
 function contar(c, m, ev) {
     const nome = id => (m.achar(id) || { nome: "?" }).nome;
     const lista = ev.alvos.map(a => {
-        const extra = [a.dano ? `${a.dano} de dano` : "", a.cura !== undefined ? `+${a.cura} de vida` : "", a.cond ? FR.CONDICOES.find(k => k.id === a.cond).nome : "", a.caiu ? "caiu" : ""].filter(Boolean).join(", ");
+        const extra = [a.dano ? `${a.dano} de dano` : "", a.cura !== undefined ? `+${a.cura} de vida` : "", a.cond || "", a.caiu ? "caiu" : ""].filter(Boolean).join(", ");
         return `${nome(a.id)}${a.ok ? (extra ? `: ${extra}` : "") : ": errou"}`;
     }).join("; ");
     ev.texto = `${nome(ev.de)} usou ${ev.titulo}${lista ? `. ${lista}` : ""}.`;
@@ -274,35 +342,28 @@ function agir(c, m, de, p, rng) {
         const k = p.habNome !== undefined ? f.estado.habilidades.findIndex(x => x.nome === p.habNome) : num(p.hab, -1), h = f.estado.habilidades[k];
         if (!h || (!livre && maoDe(c, f).indexOf(k) < 0)) return { erro: "Essa habilidade não está na sua mão." };
         if (h.alvos !== VARIOS) alvos.length = 1;
-        const v = p.aprimorada && h.ngc ? h.ngc : h, nome = h.nome + (p.aprimorada && h.ngc ? " (aprimorada)" : "");
-        const custo = Math.max(0, num(v.energia, 0)), tipo = tipoHabilidade(Object.assign({}, h, { dano: v.dano }));
+        const apr = !!(p.aprimorada && h.ngc), v = apr ? h.ngc : h, nome = h.nome + (apr ? " (aprimorada)" : ""), e = efeitosDe(h, apr);
+        const custo = Math.max(0, num(v.energia, 0)), bate = !!(e.dano || e.debuff), ajuda = !!(e.cura || e.buff) || !bate;
+        // cada alvo recebe a parte que faz sentido: inimigo leva dano e debuff, aliado recebe cura e buff
+        const levam = alvos.filter(id => bate && (m.achar(id).inimigo !== f.inimigo || !ajuda)), ganham = alvos.filter(id => levam.indexOf(id) < 0);
         if (custo > f.energia) return { erro: `Falta energia: custa ${custo} e você tem ${f.energia}.` };
-        if (tipo === "dano" && caidos(alvos)) return { erro: "Um dos alvos já caiu." };
-        const cond = FR.CONDICOES.find(k => k.id === h.cond);
-        const ajuda = tipo !== "dano" && (!cond || cond.bom || alvos.every(id => m.achar(id).inimigo === f.inimigo));
-        if (livre && !ajuda) return { erro: "Para usar isso em alguém, o mestre precisa chamar a iniciativa." };
+        if (livre && levam.length) return { erro: "Para usar isso em alguém, o mestre precisa chamar a iniciativa." };
+        if (levam.indexOf(de) >= 0) return { erro: "Escolha outra pessoa como alvo." };
+        if (caidos(levam)) return { erro: "Um dos alvos já caiu." };
         const falta = gastar(h.execucao || "Padrão");
         if (falta) return { erro: falta };
         if (custo) m.mudar(de, { energia: f.energia - custo });
-        const ev = Object.assign(base, { tipo: "habilidade", titulo: nome, custo, descricao: String(v.descricao || h.descricao || "").slice(0, 240) });
-        if (cond) ev.cond = { id: cond.id, rod: rodadasDe(h) };
-
-        if (tipo === "dano" || !ajuda) {
+        const ev = Object.assign(base, { tipo: "habilidade", titulo: nome, custo, sucesso: true, descricao: String(v.descricao || h.descricao || "").slice(0, 240) });
+        if (levam.length) {
             // habilidade não conta o acerto da arma: usa a mesma conta da DT das habilidades
             Object.assign(ev, rolar(cb.dt - 10 + somaCond(it, "atq") + mod));
-            if (tipo === "dano") ev.golpe = { dados: v.dano };
-            resolverGolpe(c, m, ev, alvos);
-        } else {
-            const r = tipo === "cura" ? FR.rolarExpressao(v.dano, rng) : null;
-            ev.sucesso = true;
-            if (r) { ev.total = r.total; ev.cura = r.total; ev.detalheCura = r.detalhe; }
-            ev.alvos = alvos.map(id => {
-                const a = m.achar(id), ia = pegar(id), reg = { id, ok: true };
-                if (r) { reg.cura = Math.max(0, Math.min(a.vidaMax, a.vida + r.total) - a.vida); if (reg.cura) m.mudar(id, { vida: a.vida + reg.cura }); }
-                if (cond) { porCondicao(ia, cond.id, ev.cond.rod); reg.cond = cond.id; }
-                return reg;
-            });
+            if (e.dano) ev.golpe = { dados: e.dano };
+            if (e.debuff) ev.cond = e.debuff;
+            if (!ganham.length && (e.cura || e.buff)) ev.ganho = { cura: e.cura, buff: e.buff };
+            resolverGolpe(c, m, ev, levam);
         }
+        ganham.forEach(id => ev.alvos.push(ajudar(c, m, ev, id, e, pegar(id))));
+        if (!levam.length && ev.curou) { ev.total = ev.curou; ev.cura = ev.curou; }
         contar(c, m, ev);
         return { evento: registrar(c, ev) };
     }
@@ -317,13 +378,29 @@ function respostas(c, m, id) {
     if (c.fase !== "turnos" || !f || !it) return [];
     const saida = [];
     c.eventos.filter(e => e.turno === c.turno && e.d20 !== undefined && e.tipo !== "iniciativa").forEach(e => {
-        if (e.de === id && e.sucesso === false && !e.impeto && f.impeto > 0 && f.vida > 0) saida.push({ tipo: "impeto", evento: e.id });
+        if (e.de === id && e.sucesso === false && !e.impeto && (e.naoQuer || []).indexOf(id) < 0 && f.impeto > 0 && f.vida > 0) saida.push({ tipo: "impeto", evento: e.id });
         const a = e.alvos.find(x => x.id === id);
         if (!a || e.de === id || !it.reacao) return;
-        if (a.ok && a.dano && !a.bloqueio) saida.push({ tipo: "bloquear", evento: e.id });
+        if ((e.naoQuer || []).indexOf(id) >= 0) return;
+        if (a.ok && a.dano && !a.bloqueio) saida.push({ tipo: "bloquear", evento: e.id }, { tipo: "desviar", evento: e.id });
         if (!a.ok && a.margem <= -5 && f.vida > 0 && (m.achar(e.de) || {}).vida > 0) saida.push({ tipo: "contra", evento: e.id });
     });
     return saida;
+}
+
+// A pessoa prefere não responder: a mesa não precisa esperar por ela
+function dispensar(c, m, id) {
+    respostas(c, m, id).forEach(r => { const e = c.eventos.find(x => x.id === r.evento); e.naoQuer = (e.naoQuer || []).filter(x => x !== id).concat([id]); });
+    return {};
+}
+
+// Quem está na vez já fez o que podia? Então o turno pode passar sozinho.
+// Se alguém ainda puder responder, espera mais, e mais ainda quando quem decide é um jogador.
+function passagem(c, m) {
+    const it = c.fase === "turnos" ? item(c, c.atual) : null;
+    if (!it || it.acoes > 0) return null;
+    const esperando = c.itens.filter(i => respostas(c, m, i.id).length), jogador = esperando.some(i => m.achar(i.id).lado === "jogador");
+    return { chave: `${c.cid}|${c.turno}|${c.serie}|${esperando.length}`, ms: jogador ? ESPERA_JOGADOR : esperando.length ? ESPERA_NPC : ESPERA_TURNO };
 }
 
 function responder(c, m, id, tipo, evId, rng) {
@@ -348,18 +425,20 @@ function responder(c, m, id, tipo, evId, rng) {
     }
 
     it.reacao = false;
-    if (tipo === "bloquear") {
+    if (tipo === "bloquear" || tipo === "desviar") {
+        const foge = tipo === "desviar";
         const a = ev.alvos.find(x => x.id === id);
         a.bloqueio = true;
-        const r = FR.rolarTeste(cb.bloqueio + somaTestes(it), "", ev.total, rng);
-        const n = { de: id, tipo: "bloqueio", titulo: "Bloqueio", d20: r.d20, dados: r.dados, bonus: r.bonus, total: r.total, critico: r.critico, desastre: r.desastre, sucesso: r.sucesso, alvos: [{ id, ok: r.sucesso }] };
+        const r = FR.rolarTeste((foge ? FR.bonusPericia(f.estado, "reflexo") + DESVIAR : cb.bloqueio) + somaTestes(it), "", ev.total, rng);
+        const n = { de: id, tipo: "bloqueio", titulo: foge ? "Desvio" : "Bloqueio", d20: r.d20, dados: r.dados, bonus: r.bonus, total: r.total, critico: r.critico, desastre: r.desastre, sucesso: r.sucesso, alvos: [{ id, ok: r.sucesso }] };
         if (r.sucesso) {
-            // refaz a conta do golpe com metade do dano, sem perder o que mudou na vida depois dele
-            const metade = Math.ceil(a.dano / 2), depois = Math.max(0, a.antes - a.dano), certo = Math.max(0, a.antes - metade);
+            // refaz a conta do golpe com metade do dano (ou nenhum), sem perder o que mudou na vida depois dele
+            const metade = foge ? 0 : Math.ceil(a.dano / 2), depois = Math.max(0, a.antes - a.dano), certo = Math.max(0, a.antes - metade);
             n.alvos[0].cura = certo - depois;
             m.mudar(id, { vida: Math.min(f.vidaMax, f.vida + certo - depois) });
         }
-        n.texto = r.sucesso ? `${f.nome} bloqueou e levou só metade do dano.` : `${f.nome} tentou bloquear e não conseguiu.`;
+        if (r.sucesso && foge && a.condId) it.conds = it.conds.filter(x => x.id !== a.condId);
+        n.texto = r.sucesso ? (foge ? `${f.nome} desviou e não levou nada.` : `${f.nome} bloqueou e levou só metade do dano.`) : `${f.nome} tentou ${tipo} e não conseguiu.`;
         return { evento: registrar(c, n) };
     }
     const r = FR.rolarTeste(cb.ataque + somaCond(it, "atq"), "", null, rng);
@@ -378,11 +457,11 @@ function vista(c, m, cena, tudo) {
     const cartas = ids.map(id => {
         const f = m.achar(id), it = item(c, id);
         if (!f) return null;
-        const k = { id, dono: f.dono || "", nome: f.nome, sub: f.sub || "", lado: f.lado, inimigo: f.inimigo, foto: !!f.foto, cor: f.cor || "", vidaPct: f.vida <= 0 ? 0 : Math.max(1, Math.round(f.vida / f.vidaMax * 100)), caido: f.vida <= 0, conds: it ? it.conds : [], fora: f.lado === "jogador" && !!f.dono && !f.online };
+        const k = { id, dono: f.dono || "", nome: f.nome, sub: f.sub || "", lado: f.lado, inimigo: f.inimigo, foto: !!f.foto, cor: f.cor || "", vidaPct: f.vida <= 0 ? 0 : Math.max(1, Math.round(f.vida / f.vidaMax * 100)), caido: f.vida <= 0, conds: it ? it.conds.map(x => { const k = info(x); return { nome: k.nome, bom: !!k.bom, rod: x.rod }; }) : [], fora: f.lado === "jogador" && !!f.dono && !f.online };
         if (!f.inimigo || tudo) Object.assign(k, { vida: f.vida, vidaMax: f.vidaMax, energia: f.energia, energiaMax: f.energiaMax });
         if (it) {
             k.ini = it.ini;
-            if (f.lado === "jogador" || tudo) Object.assign(k, { mao: it.mao, acoes: it.acoes, mov: it.mov, reacao: it.reacao, respostas: respostas(c, m, id) });
+            if (f.lado === "jogador" || tudo) Object.assign(k, { mao: it.mao, acoes: it.acoes, mov: it.mov, livre: it.livre, reacao: it.reacao, respostas: respostas(c, m, id) });
         }
         return k;
     }).filter(Boolean);
@@ -392,7 +471,7 @@ function vista(c, m, cena, tudo) {
         critico: !!e.critico, desastre: !!e.desastre, sucesso: e.sucesso === undefined ? null : e.sucesso, detalhe: segredo(e) ? "" : e.golpe && e.golpe.detalhe ? e.golpe.detalhe : e.detalheCura || "",
         alvos: e.alvos.map(a => ({ id: a.id, ok: a.ok, dano: a.dano || 0, cura: a.cura || 0, cond: a.cond || "", caiu: !!a.caiu }))
     }));
-    return { fase: c.fase, cid: c.cid, rodada: c.rodada, turno: c.turno, atual: c.fase === "turnos" ? c.atual : "", cartas, eventos };
+    return { fase: c.fase, cid: c.cid, rodada: c.rodada, turno: c.turno, atual: c.fase === "turnos" ? c.atual : "", passa: m.auto === false ? null : passagem(c, m), cartas, eventos };
 }
 
 // Deixa um combate salvo (ou de versão anterior) no formato atual
@@ -401,8 +480,8 @@ function normalizar(d, ids) {
     if (!d || typeof d !== "object" || !Array.isArray(d.itens)) return c;
     c.serie = Math.max(0, num(d.serie, 0)); // nunca volta: o número das jogadas não pode repetir
     c.itens = d.itens.filter(i => i && ids.has(i.id)).map(i => ({
-        id: i.id, ini: i.ini === null ? null : num(i.ini, 0), acoes: num(i.acoes, 1), mov: num(i.mov, 1), reacao: i.reacao !== false,
-        conds: (Array.isArray(i.conds) ? i.conds : []).filter(x => x && FR.CONDICOES.some(k => k.id === x.id)).map(x => ({ id: x.id, rod: FR.clamp(num(x.rod, 1), 0, 99) })),
+        id: i.id, ini: i.ini === null ? null : num(i.ini, 0), acoes: num(i.acoes, 1), mov: num(i.mov, 1), livre: num(i.livre, 1), reacao: i.reacao !== false,
+        conds: (Array.isArray(i.conds) ? i.conds : []).filter(info).map(x => Object.assign({ id: x.id, rod: FR.clamp(num(x.rod, 1), 0, 99) }, x.v === undefined ? {} : { v: num(x.v, 1) })),
         mao: i.mao && Array.isArray(i.mao.sorteadas) ? { sorteadas: i.mao.sorteadas.map(String), escolhida: String(i.mao.escolhida || ""), pronto: !!i.mao.pronto, faltam: num(i.mao.faltam, 0) } : null
     }));
     if (!c.itens.length) return c;
@@ -416,7 +495,7 @@ function normalizar(d, ids) {
 }
 
 raiz.FRCombate = {
-    MAO_TOTAL, VARIOS, novo, item, condicoes, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
+    MAO_TOTAL, VARIOS, EFEITOS, info, arrumarHabilidade, efeitosDe, passagem, dispensar, novo, item, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
     chamarIniciativa, girarIniciativa, avancarFase, escolherCarta, entrar, sair, encerrar, passar, ordenar, agir, respostas, responder, vista, normalizar
 };
 if (typeof module !== "undefined" && module.exports) module.exports = raiz.FRCombate;

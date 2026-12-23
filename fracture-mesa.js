@@ -5,10 +5,11 @@
 const num = FR.num, C = FRCombate;
 const esc = s => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const parado = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-const condNome = id => (FR.CONDICOES.find(c => c.id === id) || { nome: id }).nome;
 const EXEC = { "": "ação padrão", "Padrão": "ação padrão", "Completa": "ação completa", "Movimento": "movimento", "Reação": "reação", "Livre": "livre" };
 
 const HEX = `<svg viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,3 92,27 92,73 50,97 8,73 8,27"/><path d="M50,3 L22,65 L78,65 Z M22,65 L8,27 M78,65 L92,27 M22,65 L50,97 L78,65 M8,73 L22,65 M92,73 L78,65"/></svg>`;
+
+const COSTAS = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M58,0 L46,17 L60,36 L42,55 L57,73 L45,100 M46,17 L25,26 M60,36 L82,45 M42,55 L20,66 M57,73 L78,84"/></svg>`;
 
 // Miniatura em pé (5:7) para viajar leve pela rede
 function miniatura(url) {
@@ -25,10 +26,53 @@ function miniatura(url) {
     });
 }
 
+// A foto chega como texto enorme. Vira um endereço curto do navegador, para não ser relida a cada desenho.
+const leves = new Map();
+function fotoLeve(url) {
+    if (typeof url !== "string" || url.indexOf("data:image/") !== 0) return url || "";
+    if (leves.has(url)) return leves.get(url);
+    let leve = url;
+    try {
+        const [cab, corpo] = url.split(","), bin = cab.indexOf("base64") > 0 ? atob(corpo) : decodeURIComponent(corpo), b = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+        leve = URL.createObjectURL(new Blob([b], { type: cab.slice(5).split(";")[0] }));
+    } catch (err) { /* fica com o texto original */ }
+    leves.set(url, leve);
+    return leve;
+}
+
 // Resumo de uma habilidade para a carta
-function tagsHabilidade(h, v) {
-    const tipo = C.tipoHabilidade(Object.assign({}, h, { dano: v.dano }));
-    return [EXEC[h.execucao || ""], v.dano ? `${tipo === "cura" ? "cura" : "dano"} ${v.dano}` : "", h.cond ? condNome(h.cond) : "", h.alvos === C.VARIOS ? "vários alvos" : ""].filter(Boolean).join(", ");
+function rodadasTexto(x) { return x.rod === 0 ? "até o fim da cena" : x.rod === 1 ? "por 1 rodada" : `por ${x.rod} rodadas`; }
+function tagsHabilidade(h, apr) {
+    const e = C.efeitosDe(h, apr), nome = x => C.info(x).nome;
+    return [EXEC[h.execucao || ""], e.dano ? `dano ${e.dano}` : "", e.cura ? `cura ${e.cura}` : "", e.buff ? nome(e.buff) : "", e.debuff ? nome(e.debuff) : "", e.buff || e.debuff ? rodadasTexto(e.buff || e.debuff) : "", h.alvos === C.VARIOS ? "vários alvos" : ""].filter(Boolean).join(", ");
+}
+
+// Só a parte de efeitos, para o resumo na ficha
+function resumoEfeitos(h) { return tagsHabilidade(Object.assign({}, h, { execucao: "" }), false).replace(/^ação padrão(, )?/, ""); }
+
+/* ---------- Formação: tamanho e lugar de cada carta ----------
+   Quanto mais gente, menores as cartas. Elas se espalham em leque, viradas para o centro da mesa. */
+function formacao(n, larg, alt, maxima) {
+    if (!n) return { w: 0, alt: 0, pos: [] };
+    const info = w => w >= 104 ? 60 : w >= 74 ? 46 : 32, vao = larg < 300 ? 7 : 14;
+    let melhor = null;
+    for (let filas = 1; filas <= Math.min(n, 5); filas++) {
+        const cols = Math.ceil(n / filas), desvio = filas > 1 && larg >= 300 ? 0.5 : 0;
+        let w = Math.min(maxima, (larg - vao * (cols - 1)) / (cols + desvio), ((alt - vao * (filas - 1)) / filas - 40) / 1.42);
+        w = Math.min(w, ((alt - vao * (filas - 1)) / filas - info(w)) / 1.42);
+        if (!melhor || w > melhor.w + 2) melhor = { w, filas, cols, desvio };
+    }
+    const w = Math.max(40, Math.floor(melhor.w)), a = w * 1.42 + info(w), { filas, cols, desvio } = melhor, pos = [];
+    const solto = Math.min(vao * 2.2, cols > 1 ? Math.max(vao, (larg - w * (cols + desvio)) / (cols - 1 + (desvio ? 0.5 : 0))) : 0);
+    for (let i = 0, f = 0; f < filas; f++) {
+        const nesta = Math.min(cols, n - i), total = nesta * w + (nesta - 1) * solto, anda = desvio ? (f % 2 ? 1 : -1) * (w + solto) / 4 : 0;
+        for (let k = 0; k < nesta; k++, i++) {
+            const meio = nesta > 1 ? k / (nesta - 1) * 2 - 1 : 0, giro = larg < 300 ? 0 : meio * (filas > 1 ? 1.6 : 3);
+            pos.push({ x: Math.round((larg - total) / 2 + anda + k * (w + solto)), y: Math.round(f * (a + vao) + meio * meio * (larg < 300 ? 0 : filas > 1 ? 5 : 12)), r: giro.toFixed(2) });
+        }
+    }
+    return { w, alt: Math.ceil(filas * a + (filas - 1) * vao + 14), pos };
 }
 
 /* ctx: { mestre, meu() -> id da minha carta (ficha), estado(id) -> ficha de quem age, foto(id) -> url,
@@ -37,6 +81,8 @@ function criar(el, ctx) {
     let v = null, ultima = "", vistos = null, pct = {}, turnoVisto = "", esperando = 0, tempoEspera = null;
     const ui = { alvo: "", ator: "", aba: "ataque", modo: "", mod: 0, multi: null, extras: [] };
     let folha = null, chamada = null, chamadaTipo = "", escolha = "", fila = [], tocando = false;
+    const nos = new Map(), partes = {}; // cartas e pedaços já desenhados: só mexe no que mudou
+    let passa = { chave: "", desde: 0 };
 
     const carta = id => v ? v.cartas.find(k => k.id === id) : null;
     const minha = () => ctx.mestre ? null : carta(ctx.meu());
@@ -68,21 +114,73 @@ function criar(el, ctx) {
 
     function fotoHtml(k) {
         const f = k.foto ? ctx.foto(k.id) : "";
-        return f ? `<img src="${esc(f)}" alt="" draggable="false">` : `<span class="mj-letra">${esc((k.nome[0] || "?").toUpperCase())}</span>`;
+        return f ? `<img src="${esc(fotoLeve(f))}" alt="" draggable="false" decoding="async">` : `<span class="mj-letra">${esc((k.nome[0] || "?").toUpperCase())}</span>`;
     }
     function barra(id, tipo, valor) {
         const chave = id + tipo, antes = pct[chave] === undefined ? valor : pct[chave];
         pct[chave] = valor;
-        return `<span class="mj-barra ${tipo}"><i style="width:${antes}%" data-ate="${valor}"></i></span>`;
+        return `<span class="mj-barra ${tipo}"><i style="transform:scaleX(${antes / 100})" data-ate="${valor}"></i></span>`;
     }
-    function cartaHtml(k) {
-        const vez = v.atual === k.id, cls = ["mj-carta", k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado", vez ? "vez" : "", k.caido ? "caido" : "", k.fora ? "fora" : "", !ctx.mestre && k.id === ctx.meu() ? "minha" : ""].filter(Boolean).join(" ");
-        const numeros = k.vidaMax !== undefined ? `<b>${k.vida}<small>/${k.vidaMax}</small></b>` : "";
-        const espera = v.fase === "iniciativa" && k.ini === null ? "girando…" : v.fase === "mao" && k.mao && !k.mao.pronto ? "escolhendo…" : k.fora ? "fora do ar" : k.caido ? "caiu" : "";
-        return `<button type="button" class="${cls}" data-mj="alvo" data-id="${esc(k.id)}"${k.cor ? ` style="--cor:${esc(k.cor)}"` : ""} aria-label="${esc(k.nome)}, vida ${k.vidaPct}%${vez ? ", é a vez" : ""}">
-            <span class="mj-foto">${fotoHtml(k)}${k.ini !== undefined && k.ini !== null ? `<em class="mj-ini" title="Iniciativa">${k.ini}</em>` : ""}${espera ? `<em class="mj-espera">${espera}</em>` : ""}
-                ${k.conds.length ? `<span class="mj-conds">${k.conds.map(x => `<i class="${(FR.CONDICOES.find(c => c.id === x.id) || {}).bom ? "bom" : ""}">${esc(condNome(x.id))}${x.rod ? " " + x.rod : ""}</i>`).join("")}</span>` : ""}</span>
-            <span class="mj-info"><strong>${esc(k.nome)}</strong><span class="mj-vida">${barra(k.id, "vida", k.vidaPct)}${numeros}</span>${k.energiaMax !== undefined ? barra(k.id, "energia", Math.round(k.energia / Math.max(1, k.energiaMax) * 100)) : ""}</span></button>`;
+    function escorrer(no) {
+        const b = [...no.querySelectorAll("[data-ate]")];
+        if (b.length) requestAnimationFrame(() => requestAnimationFrame(() => b.forEach(x => { x.style.transform = `scaleX(${x.dataset.ate / 100})`; })));
+    }
+    // troca o conteúdo só quando ele muda de verdade
+    function trocar(no, html) {
+        if (no.__html === html) return false;
+        no.__html = html;
+        no.innerHTML = html;
+        escorrer(no);
+        return true;
+    }
+
+    // Uma carta é criada uma vez e depois só recebe o que mudou. A foto não é tocada.
+    function cartaNo(k) {
+        let no = nos.get(k.id);
+        if (!no) {
+            no = document.createElement("button");
+            no.type = "button";
+            no.dataset.mj = "alvo";
+            no.dataset.id = k.id;
+            no.innerHTML = `<span class="mj-foto"><span class="mj-img"></span><span class="mj-sobre"></span></span><span class="mj-info"></span>`;
+            nos.set(k.id, no);
+        }
+        const vez = v.atual === k.id;
+        const cls = ["mj-carta", k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado", vez ? "vez" : "", k.caido ? "caido" : "", k.fora ? "fora" : "", no.classList.contains("golpe") ? "golpe" : ""].filter(Boolean).join(" ");
+        if (no.className !== cls) no.className = cls;
+        no.style.setProperty("--cor", k.cor || "");
+        if (!k.cor) no.style.removeProperty("--cor");
+        no.setAttribute("aria-label", `${k.nome}, vida ${k.vidaPct}%${vez ? ", é a vez" : ""}`);
+        const [img, sobre] = no.firstChild.children, espera = v.fase === "iniciativa" && k.ini === null ? "girando…" : v.fase === "mao" && k.mao && !k.mao.pronto ? "escolhendo…" : k.fora ? "fora do ar" : k.caido ? "caiu" : "";
+        trocar(img, fotoHtml(k));
+        trocar(sobre, `${k.ini !== undefined && k.ini !== null ? `<em class="mj-ini" title="Iniciativa">${k.ini}</em>` : ""}${espera ? `<em class="mj-espera">${espera}</em>` : ""}${k.conds.length ? `<span class="mj-conds">${k.conds.map(x => `<i class="${x.bom ? "bom" : ""}">${esc(x.nome)}${x.rod ? ` (${x.rod})` : ""}</i>`).join("")}</span>` : ""}`);
+        const chave = [k.nome, k.vidaPct, k.vida, k.vidaMax, k.energia, k.energiaMax].join("|");
+        if (no.__info !== chave) {
+            no.__info = chave;
+            no.lastChild.innerHTML = `<strong>${esc(k.nome)}</strong><span class="mj-vida">${barra(k.id, "vida", k.vidaPct)}${k.vidaMax !== undefined ? `<b>${k.vida}<small>/${k.vidaMax}</small></b>` : ""}</span>${k.energiaMax !== undefined ? barra(k.id, "energia", Math.round(k.energia / Math.max(1, k.energiaMax) * 100)) : ""}`;
+            escorrer(no.lastChild);
+        }
+        return no;
+    }
+    function ladoDesenhar(area, cartas, vazio) {
+        const quer = cartas.map(cartaNo);
+        [...area.children].forEach(x => { if (quer.indexOf(x) < 0) x.remove(); });
+        quer.forEach((x, i) => { if (area.children[i] !== x) area.insertBefore(x, area.children[i] || null); });
+        if (!quer.length) area.innerHTML = `<p>${vazio}</p>`;
+    }
+    function posicionar() {
+        if (!v || !partes.mesa || !el.offsetParent && !document.body.classList.contains("mesa-cheia")) return;
+        const cheia = document.body.classList.contains("mesa-cheia"), areas = [partes.jog, partes.npc], qtd = areas.map(a => a.querySelectorAll(".mj-carta").length), maior = Math.max(...qtd);
+        const larg = areas[0].clientWidth, alt = cheia ? Math.max(270, window.innerHeight - 400) : larg < 300 ? (maior > 4 ? 430 : 330) : maior > 10 ? 400 : maior > 4 ? 350 : 262;
+        if (!larg) return;
+        areas.forEach((area, i) => {
+            const f = formacao(qtd[i], larg, alt, cheia ? 158 : 126);
+            area.style.height = Math.max(120, f.alt) + "px";
+            area.classList.toggle("media", f.w < 104 && f.w >= 74);
+            area.classList.toggle("mini", f.w < 74);
+            area.style.setProperty("--w", f.w + "px");
+            [...area.querySelectorAll(".mj-carta")].forEach((c, k) => { c.style.transform = `translate(${f.pos[k].x}px, ${f.pos[k].y}px) rotate(${f.pos[k].r}deg) scale(var(--z, 1))`; });
+        });
     }
 
     function situacao() {
@@ -91,7 +189,11 @@ function criar(el, ctx) {
         if (v.fase === "iniciativa") return ["Iniciativa", "Falta girar: " + v.cartas.filter(k => k.ini === null).map(k => k.nome).join(", ") + "."];
         if (v.fase === "mao") return ["Escolha das cartas", "Falta escolher: " + v.cartas.filter(k => k.mao && !k.mao.pronto).map(k => k.nome).join(", ") + "."];
         const t = carta(v.atual), nome = t ? t.nome : "";
-        if (eu && eu.id === v.atual) return ["Sua vez!", eu.acoes ? "Clique em um inimigo ou aliado para agir." : "Sua ação já foi. Encerre o turno quando terminar."];
+        const defesa = !ctx.mestre && eu && eu.respostas ? eu.respostas.map(r => r.tipo) : [];
+        if (defesa.indexOf("bloquear") >= 0) return ["Acertaram você!", "Quer se defender? Escolha antes de a barra acabar."];
+        if (defesa.indexOf("contra") >= 0) return ["Erraram você feio!", "Quer contra-atacar? Escolha antes de a barra acabar."];
+        if (defesa.indexOf("impeto") >= 0) return ["Não deu certo", "Quer gastar 1 de ímpeto e rolar de novo? Escolha antes de a barra acabar."];
+        if (eu && eu.id === v.atual) return ["Sua vez!", eu.acoes ? "Clique em um inimigo ou aliado para agir. Depois da ação, o turno passa sozinho." : "Feito! O turno já vai passar."];
         return [`Vez de ${nome}`, ctx.mestre ? (t && t.lado === "npc" ? "Clique em um alvo para agir por essa carta." : "Quem joga é a pessoa. Se ela sumir, você pode agir por ela.") : "Espere a sua vez. Dá para usar habilidades de reação."];
     }
 
@@ -100,7 +202,7 @@ function criar(el, ctx) {
         if (!k) return "";
         const est = ctx.estado(k.id), linha = (rot, tipo, a, m) => `<div class="mj-rec"><span>${rot}</span>${barra("eu" + k.id, tipo, Math.round(a / Math.max(1, m) * 100))}<b>${a}/${m}</b></div>`;
         const cb = est ? FR.combate(est) : null;
-        const gastos = turnos() && k.id === v.atual ? `<span class="mj-gastos"><i class="${k.acoes ? "on" : ""}">Ação${k.acoes > 1 ? " ×" + k.acoes : ""}</i><i class="${k.mov ? "on" : ""}">Movimento</i><i class="${k.reacao ? "on" : ""}">Reação</i></span>` : "";
+        const gastos = turnos() && k.id === v.atual ? `<span class="mj-gastos"><i class="${k.acoes ? "on" : ""}">Ação${k.acoes > 1 ? " ×" + k.acoes : ""}</i><i class="${k.mov ? "on" : ""}">Movimento</i><i class="${k.livre ? "on" : ""}">Livre</i><i class="${k.reacao ? "on" : ""}">Reação</i></span>` : "";
         return `<div class="mj-heroi"><div class="mj-foto grande">${fotoHtml(k)}</div><div class="mj-heroi-info"><strong>${esc(k.nome)}</strong>${linha("Vida", "vida", k.vida, k.vidaMax)}${linha("Energia", "energia", k.energia, k.energiaMax)}
             <span class="mj-heroi-nums">${cb ? `Defesa ${cb.defesa}, ataque ${FR.sinal(cb.ataque)}` : ""}${gastos}</span></div></div>`;
     }
@@ -116,7 +218,7 @@ function criar(el, ctx) {
     }
     function cartaHab(h, cls, atributos) {
         const tag = atributos ? "button" : "div", custo = num(h.energia, 0);
-        return `<${tag} class="mj-hab ${C.tipoHabilidade(h)} ${cls || ""}"${atributos ? ` type="button" ${atributos}` : ""}><em>${custo || "0"}</em><strong>${esc(h.nome)}</strong><small>${esc(tagsHabilidade(h, h))}</small><p>${esc(String(h.descricao || "").slice(0, 150))}</p></${tag}>`;
+        return `<${tag} class="mj-hab ${C.tipoHabilidade(h)} ${cls || ""}"${atributos ? ` type="button" ${atributos}` : ""}><em>${custo || "0"}</em><strong>${esc(h.nome)}</strong><small>${esc(tagsHabilidade(h, false))}</small><p>${esc(String(h.descricao || "").slice(0, 150))}</p></${tag}>`;
     }
 
     function respostasHtml() {
@@ -124,36 +226,59 @@ function criar(el, ctx) {
         v.cartas.forEach(k => { if (k.respostas && (ctx.mestre ? k.lado === "npc" || k.fora || !k.dono : k.id === ctx.meu())) k.respostas.forEach(r => lista.push([k, r])); });
         if (!lista.length) return "";
         const ev = id => v.eventos.find(e => e.id === id) || {};
-        const texto = { impeto: "Usar ímpeto e rolar de novo", bloquear: "Bloquear (metade do dano se passar)", contra: "Contra-atacar" };
-        return `<div class="mj-respostas">${lista.map(([k, r]) => `<button type="button" class="btn-mini${r.tipo === "impeto" ? " neutro" : ""}" data-mj="responder" data-id="${esc(k.id)}" data-r="${r.tipo}" data-ev="${esc(r.evento)}"${esperando ? " disabled" : ""}>${ctx.mestre ? esc(k.nome) + ": " : ""}${texto[r.tipo]}${ev(r.evento).titulo ? ` <small>(${esc(ev(r.evento).titulo)})</small>` : ""}</button>`).join("")}</div>`;
+        const texto = { impeto: "Usar ímpeto e rolar de novo", bloquear: "Bloquear (leva metade)", desviar: "Desviar (não leva nada, mas é difícil)", contra: "Contra-atacar" };
+        return `<div class="mj-respostas">${lista.map(([k, r]) => `<button type="button" class="btn-mini${r.tipo === "impeto" ? " neutro" : ""}" data-mj="responder" data-id="${esc(k.id)}" data-r="${r.tipo}" data-ev="${esc(r.evento)}"${esperando ? " disabled" : ""}>${ctx.mestre ? esc(k.nome) + ": " : ""}${texto[r.tipo]}${ev(r.evento).titulo ? ` <small>(${esc(ev(r.evento).titulo)})</small>` : ""}</button>`).join("")}${[...new Set(lista.map(([k]) => k.id))].map(id => `<button type="button" class="btn-mini neutro" data-mj="dispensar" data-id="${esc(id)}"${esperando ? " disabled" : ""}>Deixar passar${ctx.mestre && lista.some(([k]) => k.id !== id) ? ` (${esc(nomeDe(id))})` : ""}</button>`).join("")}</div>`;
+    }
+
+    // Barrinha que mostra quanto falta para o turno passar sozinho
+    function passaHtml() {
+        if (!v.passa) { passa = { chave: "", desde: 0 }; return ""; }
+        if (passa.chave !== v.passa.chave) passa = { chave: v.passa.chave, desde: Date.now() };
+        return `<span class="mj-passa" title="O turno passa sozinho"><i style="animation-duration:${v.passa.ms}ms;animation-delay:-${Math.min(v.passa.ms, Date.now() - passa.desde)}ms"></i></span>`;
     }
 
     /* ---------- desenho ---------- */
 
+    function montar() {
+        el.innerHTML = `<div class="mj"><div class="mj-topo"><div data-p="heroi"></div><div class="mj-situacao" data-p="situacao"></div><div class="mj-botoes" data-p="botoes"></div></div>
+            <div data-p="ordem"></div><div data-p="respostas"></div>
+            <div class="mj-mesa" data-p="mesa"><svg class="mj-fenda" viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true"><path class="halo" d="M22,0 L15,14 L25,30 L14,47 L24,62 L16,80 L21,100"/><path d="M22,0 L15,14 L25,30 L14,47 L24,62 L16,80 L21,100"/></svg>
+                <section class="mj-lado"><h3>Jogadores</h3><div class="mj-cartas" data-p="jog"></div></section>
+                <section class="mj-lado"><h3>NPCs e inimigos</h3><div class="mj-cartas" data-p="npc"></div></section>
+                <div class="mj-centro" data-p="centro" aria-live="polite"></div></div>
+            <div data-p="mao"></div><div data-p="registro"></div></div>`;
+        el.querySelectorAll("[data-p]").forEach(x => { partes[x.dataset.p] = x; });
+        partes.raiz = el.firstChild;
+    }
+
     function desenhar() {
-        if (!v) { el.innerHTML = ""; return; }
-        const [titulo, sub] = situacao(), eu = minha(), jog = v.cartas.filter(k => k.lado === "jogador"), npc = v.cartas.filter(k => k.lado !== "jogador");
-        const minhaVez = !!eu && turnos() && eu.id === v.atual;
-        const ordem = v.fase === "turnos" ? `<ol class="mj-ordem">${v.cartas.map(k => `<li class="${k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado"}${k.id === v.atual ? " vez" : ""}${k.caido ? " caido" : ""}">${esc(k.nome)}</li>`).join("")}</ol>` : "";
-        el.innerHTML = `<div class="mj${minhaVez ? " minha-vez" : ""}">
-            <div class="mj-topo">${heroi()}<div class="mj-situacao"><strong>${esc(titulo)}</strong><span>${esc(sub)}</span>${turnos() ? `<small>Rodada ${v.rodada}</small>` : ""}</div>
-                <div class="mj-botoes">${minhaVez ? `<button type="button" class="cheio" data-mj="passar"${esperando ? " disabled" : ""}>Encerrar meu turno</button>` : ""}<button type="button" class="neutro btn-mini" data-mj="cheia">${document.body.classList.contains("mesa-cheia") ? "Sair da tela cheia" : "Tela cheia"}</button></div></div>
-            ${ordem}${respostasHtml()}
-            <div class="mj-mesa"><svg class="mj-fenda" viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true"><path d="M22,0 L15,14 L25,30 L14,47 L24,62 L16,80 L21,100"/></svg>
-                <section class="mj-lado"><h3>Jogadores</h3><div class="mj-cartas">${jog.map(cartaHtml).join("") || `<p>Ninguém conectado ainda.</p>`}</div></section>
-                <section class="mj-lado"><h3>NPCs e inimigos</h3><div class="mj-cartas">${npc.map(cartaHtml).join("") || `<p>Ninguém deste lado por enquanto.</p>`}</div></section>
-                <div class="mj-centro" aria-live="polite"></div></div>
-            ${maoHtml()}
-            ${v.eventos.length ? `<ul class="mj-registro">${v.eventos.slice(0, 6).map(e => `<li class="${e.critico ? "critico" : e.desastre ? "desastre" : ""}">${e.total !== undefined ? `<b>${e.total}</b>` : ""}<span>${esc(e.texto)}</span></li>`).join("")}</ul>` : ""}</div>`;
-        // as barras partem do valor antigo e escorrem até o novo
-        requestAnimationFrame(() => requestAnimationFrame(() => el.querySelectorAll("[data-ate]").forEach(b => { b.style.width = b.dataset.ate + "%"; })));
-        if (tocando) mostrarCentro(tocando, true);
+        if (!v) { el.innerHTML = ""; nos.clear(); Object.keys(partes).forEach(k => { delete partes[k]; }); return; }
+        if (!partes.mesa) montar();
+        const [titulo, sub] = situacao(), eu = minha(), minhaVez = !!eu && turnos() && eu.id === v.atual;
+        partes.raiz.classList.toggle("minha-vez", minhaVez);
+        trocar(partes.heroi, heroi());
+        trocar(partes.situacao, `<strong>${esc(titulo)}</strong><span>${esc(sub)}</span>${turnos() ? `<small>Rodada ${v.rodada}</small>` : ""}`);
+        const barraPassa = passaHtml();
+        if (partes.situacao.__passa !== passa.chave || !partes.situacao.querySelector(".mj-passa")) {
+            partes.situacao.__passa = passa.chave;
+            partes.situacao.querySelectorAll(".mj-passa").forEach(x => x.remove());
+            partes.situacao.insertAdjacentHTML("beforeend", barraPassa);
+        }
+        trocar(partes.botoes, `${minhaVez && eu.acoes ? `<button type="button" data-mj="passar"${esperando ? " disabled" : ""}>Passar a vez</button>` : ""}<button type="button" class="neutro btn-mini" data-mj="cheia">${document.body.classList.contains("mesa-cheia") ? "Sair da tela cheia" : "Tela cheia"}</button>`);
+        trocar(partes.ordem, turnos() ? `<ol class="mj-ordem">${v.cartas.map(k => `<li class="${k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado"}${k.id === v.atual ? " vez" : ""}${k.caido ? " caido" : ""}">${esc(k.nome)}</li>`).join("")}</ol>` : "");
+        trocar(partes.respostas, respostasHtml());
+        ladoDesenhar(partes.jog, v.cartas.filter(k => k.lado === "jogador"), "Ninguém conectado ainda.");
+        ladoDesenhar(partes.npc, v.cartas.filter(k => k.lado !== "jogador"), "Ninguém deste lado por enquanto.");
+        [...nos.keys()].forEach(id => { if (!carta(id)) nos.delete(id); });
+        trocar(partes.mao, maoHtml());
+        trocar(partes.registro, v.eventos.length ? `<ul class="mj-registro">${v.eventos.slice(0, 6).map(e => `<li class="${e.critico ? "critico" : e.desastre ? "desastre" : ""}">${e.total !== undefined ? `<b>${e.total}</b>` : ""}<span>${esc(e.texto)}</span></li>`).join("")}</ul>` : "");
+        posicionar();
     }
 
     /* ---------- jogadas na tela ---------- */
 
     function mostrarCentro(e, pronto) {
-        const c = el.querySelector(".mj-centro");
+        const c = partes.centro;
         if (!c) return;
         const grau = e.critico ? "Crítico!" : e.desastre ? "Desastre" : e.sucesso === null || e.cura ? "" : e.tipo === "iniciativa" ? "" : e.sucesso ? (e.tipo === "pericia" || e.tipo === "bloqueio" ? "Passou" : "Acertou") : (e.tipo === "pericia" || e.tipo === "bloqueio" ? "Falhou" : "Errou");
         const dado = e.total !== undefined;
@@ -166,23 +291,23 @@ function criar(el, ctx) {
         const revelar = () => {
             mostrarCentro(e, true);
             (e.alvos || []).forEach(a => {
-                const alvo = [...el.querySelectorAll(".mj-carta")].find(x => x.dataset.id === a.id);
+                const alvo = nos.get(a.id);
                 if (!alvo) return;
                 const f = document.createElement("span");
                 f.className = "mj-flutua " + (a.dano ? "dano" : a.cura ? "cura" : a.ok ? "efeito" : "erro");
-                f.textContent = a.dano ? "−" + a.dano : a.cura ? "+" + a.cura : a.ok ? (a.cond ? condNome(a.cond) : "") : "errou";
-                if (f.textContent) alvo.appendChild(f);
-                if (a.dano) alvo.classList.add("golpe");
+                f.textContent = a.dano ? "−" + a.dano : a.cura ? "+" + a.cura : a.ok ? a.cond || "" : "errou";
+                if (f.textContent) { alvo.appendChild(f); setTimeout(() => f.remove(), 2100); }
+                if (a.dano) { alvo.classList.add("golpe"); setTimeout(() => alvo.classList.remove("golpe"), 450); }
             });
         };
         const rola = !parado() && e.d20 !== undefined;
         if (rola) { mostrarCentro(e, false); setTimeout(revelar, 550); } else revelar();
         setTimeout(() => {
             tocando = false;
-            const c = el.querySelector(".mj-centro");
+            const c = partes.centro;
             if (c && !fila.length) c.innerHTML = "";
             tocarFila();
-        }, (rola ? 550 : 0) + (fila.length > 2 ? 900 : 2600));
+        }, (rola ? 550 : 0) + (fila.length > 2 ? 800 : 1900));
     }
 
     /* ---------- escolher a ação ---------- */
@@ -209,7 +334,7 @@ function criar(el, ctx) {
         if (!turnos()) return "";
         if (execucao === "Reação") return ator.reacao ? "" : "reação já usada";
         if (ator.id !== v.atual) return "espere a vez";
-        if (execucao === "Livre") return "";
+        if (execucao === "Livre") return ator.livre ? "" : "habilidade livre já usada";
         if (execucao === "Movimento") return ator.mov ? "" : "movimento já usado";
         if (!ator.acoes) return "ação já usada";
         return execucao === "Completa" && !ator.mov ? "precisa do movimento" : "";
@@ -222,8 +347,8 @@ function criar(el, ctx) {
         const botao = (acao, extra, titulo, sub, nao, cls) => `<button type="button" class="mj-acao ${cls || ""}" data-mj="${acao}" ${extra}${nao || esperando ? " disabled" : ""}><strong>${titulo}</strong><small>${nao ? esc(nao) : sub}</small></button>`;
         let corpo = "";
         if (ui.multi) {
-            const h = est.habilidades.find(x => x.nome === ui.multi.nome), dano = h && C.tipoHabilidade(h) === "dano";
-            corpo = `<p class="nota" style="margin-top:0">${esc(ui.multi.nome)} pega vários alvos. Marque quem mais entra.</p><div class="mj-extras">${v.cartas.filter(k => !(dano && (k.caido || k.id === ator.id))).map(k => `<button type="button" class="mj-extra${ui.extras.indexOf(k.id) >= 0 ? " on" : ""}" data-mj="extra" data-id="${esc(k.id)}" aria-pressed="${ui.extras.indexOf(k.id) >= 0}">${esc(k.nome)}</button>`).join("")}</div>
+            const h = est.habilidades.find(x => x.nome === ui.multi.nome), ef = h ? C.efeitosDe(h, ui.multi.aprimorada) : {}, soRuim = !!(ef.dano || ef.debuff) && !(ef.cura || ef.buff);
+            corpo = `<p class="nota" style="margin-top:0">${esc(ui.multi.nome)} pega vários alvos. Marque quem mais entra.</p><div class="mj-extras">${v.cartas.filter(k => !(soRuim && (k.caido || k.id === ator.id))).map(k => `<button type="button" class="mj-extra${ui.extras.indexOf(k.id) >= 0 ? " on" : ""}" data-mj="extra" data-id="${esc(k.id)}" aria-pressed="${ui.extras.indexOf(k.id) >= 0}">${esc(k.nome)}</button>`).join("")}</div>
                 <div class="botoes"><button type="button" class="cheio" data-mj="multi-ok"${ui.extras.length && !esperando ? "" : " disabled"}>Rodar em ${ui.extras.length} ${ui.extras.length === 1 ? "alvo" : "alvos"}</button><button type="button" class="neutro" data-mj="multi-nao">Voltar</button></div>`;
         } else if (ui.aba === "ataque") {
             const arma = String(est.campos["arma-nome"] || "").trim() || "Ataque básico";
@@ -233,10 +358,10 @@ function criar(el, ctx) {
             const lista = C.habilidadesValidas(est).filter(x => !mao || mao.indexOf(x.h.nome) >= 0);
             corpo = lista.map(({ h }) => {
                 const um = (x, apr) => {
-                    const custo = Math.max(0, num(x.energia, 0)), tipo = C.tipoHabilidade(Object.assign({}, h, { dano: x.dano })), k = FR.CONDICOES.find(c => c.id === h.cond);
-                    const ofensiva = tipo === "dano" || (tipo === "efeito" && k && !k.bom && contra);
-                    const nao = ofensiva && !turnos() ? "o mestre precisa chamar a iniciativa" : tipo === "dano" && alvo.caido ? "esse alvo já caiu" : impedido(ator, h.execucao, custo);
-                    return botao("hab", `data-n="${esc(h.nome)}"${apr ? ` data-apr="1"` : ""}`, `${esc(h.nome)}${apr ? " (aprimorada)" : ""} <em>${custo} de energia</em>`, esc(tagsHabilidade(h, x)) + (x.descricao ? `<br>${esc(String(x.descricao).slice(0, 180))}` : ""), nao, tipo);
+                    const custo = Math.max(0, num(x.energia, 0)), tipo = C.tipoHabilidade(h, apr), e = C.efeitosDe(h, apr);
+                    const leva = !!(e.dano || e.debuff) && (contra || !(e.cura || e.buff));
+                    const nao = leva && !turnos() ? "o mestre precisa chamar a iniciativa" : leva && si ? "escolha outra pessoa" : leva && alvo.caido ? "esse alvo já caiu" : impedido(ator, h.execucao, custo);
+                    return botao("hab", `data-n="${esc(h.nome)}"${apr ? ` data-apr="1"` : ""}`, `${esc(h.nome)}${apr ? " (aprimorada)" : ""} <em>${custo} de energia</em>`, esc(tagsHabilidade(h, apr)) + (x.descricao ? `<br>${esc(String(x.descricao).slice(0, 180))}` : ""), nao, tipo);
                 };
                 return um(h, false) + (h.ngc ? um(h.ngc, true) : "");
             }).join("") || `<p class="nota">Sem habilidades por aqui.</p>`;
@@ -255,7 +380,7 @@ function criar(el, ctx) {
             document.body.appendChild(folha);
         }
         folha.innerHTML = `<div class="mj-folha" role="dialog" aria-modal="true" aria-label="Ação em ${esc(alvo.nome)}">
-            <div class="mj-folha-topo"><div class="mj-foto">${fotoHtml(alvo)}</div><div><small>${si ? "Em si" : "Alvo"}</small><strong>${esc(alvo.nome)}</strong><span class="mj-barra vida"><i style="width:${alvo.vidaPct}%"></i></span></div><button type="button" class="botao-remover" data-mj="fechar" aria-label="Fechar">×</button></div>
+            <div class="mj-folha-topo"><div class="mj-foto">${fotoHtml(alvo)}</div><div><small>${si ? "Em si" : "Alvo"}</small><strong>${esc(alvo.nome)}</strong><span class="mj-barra vida"><i style="transform:scaleX(${alvo.vidaPct / 100})"></i></span></div><button type="button" class="botao-remover" data-mj="fechar" aria-label="Fechar">×</button></div>
             ${ctx.mestre ? `<div class="mj-quem"><div class="field"><label>Quem age</label><select data-mj-campo="ator">${v.cartas.filter(k => !k.caido || k.id === ator.id).map(k => `<option value="${esc(k.id)}"${k.id === ator.id ? " selected" : ""}>${esc(k.nome)}</option>`).join("")}</select></div><button type="button" class="btn-mini neutro" data-mj="ficha">Abrir ficha do alvo</button></div>` : ""}
             ${ui.multi ? "" : `<div class="mj-abas">${aba("ataque", "Atacar")}${aba("hab", "Habilidades")}${aba("pericia", "Perícias")}</div>`}
             <div class="mj-folha-corpo">${corpo}</div>
@@ -290,10 +415,14 @@ function criar(el, ctx) {
             return;
         }
         const sorteadas = k.mao.sorteadas, todas = C.habilidadesValidas(est).map(x => x.h);
-        chamada.innerHTML = `<div class="mj-convite larga" role="dialog" aria-modal="true" aria-label="Escolha das cartas"><h2>Sua mão</h2><p>Estas 3 foram sorteadas para você.</p>
-            <div class="mj-mao-cartas${forcar ? "" : " virando"}">${sorteadas.map(n => cartaHab(todas.find(h => h.nome === n) || { nome: n }, "")).join("")}</div>
-            <h3>Escolha a quarta carta</h3><div class="mj-mao-cartas escolher">${todas.filter(h => sorteadas.indexOf(h.nome) < 0).map(h => cartaHab(h, escolha === h.nome ? "on" : "", `data-mj="carta" data-n="${esc(h.nome)}" aria-pressed="${escolha === h.nome}"`)).join("")}</div>
-            <button type="button" class="cheio" data-mj="levar"${escolha && !esperando ? "" : " disabled"}>${esperando ? "Enviando…" : "Levar para o combate"}</button></div>`;
+        const quarta = `<h3>Agora escolha a quarta carta</h3><div class="mj-mao-cartas escolher">${todas.filter(h => sorteadas.indexOf(h.nome) < 0).map(h => cartaHab(h, escolha === h.nome ? "on" : "", `data-mj="carta" data-n="${esc(h.nome)}" aria-pressed="${escolha === h.nome}"`)).join("")}</div>
+            <button type="button" class="cheio" data-mj="levar"${escolha && !esperando ? "" : " disabled"}>${esperando ? "Enviando…" : "Levar para o combate"}</button>`;
+        // o sorteio é desenhado uma vez só, senão a animação seria cortada no meio
+        const aberta = chamada.querySelector(".mj-quarta");
+        if (aberta) { aberta.innerHTML = quarta; return; }
+        chamada.innerHTML = `<div class="mj-convite larga" role="dialog" aria-modal="true" aria-label="Escolha das cartas"><h2>Sorteando sua mão</h2><p>3 cartas saem do seu baralho. A quarta é você quem escolhe.</p>
+            <div class="mj-sorteio sorteando">${sorteadas.map((n, i) => `<div class="mj-vira" style="--i:${i}"><div class="mj-gira"><div class="mj-costas">${COSTAS}</div>${cartaHab(todas.find(h => h.nome === n) || { nome: n }, "")}</div></div>`).join("")}<div class="mj-baralho" aria-hidden="true"><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i></div></div>
+            <div class="mj-quarta depois">${quarta}</div></div>`;
     }
 
     /* ---------- cliques ---------- */
@@ -324,6 +453,7 @@ function criar(el, ctx) {
         else if (d.mj === "multi-ok") agir({ acao: "habilidade", habNome: ui.multi.nome, aprimorada: ui.multi.aprimorada, alvos: ui.extras.slice() });
         else if (d.mj === "passar") pedir({ tipo: "passar", de: v.atual });
         else if (d.mj === "responder") pedir({ tipo: "responder", de: d.id, resposta: d.r, evento: d.ev });
+        else if (d.mj === "dispensar") pedir({ tipo: "dispensar", de: d.id });
         else if (d.mj === "iniciativa") pedir({ tipo: "iniciativa", de: ctx.meu() });
         else if (d.mj === "carta") { escolha = d.n; desenharChamada(true); }
         else if (d.mj === "levar") pedir({ tipo: "carta", de: ctx.meu(), nome: escolha });
@@ -336,12 +466,16 @@ function criar(el, ctx) {
         else if (document.body.classList.contains("mesa-cheia")) { document.body.classList.remove("mesa-cheia"); desenhar(); }
     });
 
+    // a mesa muda de largura com a janela, com o menu e com a tela cheia
+    if (window.ResizeObserver) { let antes = 0; new ResizeObserver(() => { const w = el.clientWidth; if (w !== antes) { antes = w; posicionar(); } }).observe(el); }
+    window.addEventListener("resize", () => { if (document.body.classList.contains("mesa-cheia")) posicionar(); });
+
     /* ---------- entrada ---------- */
 
     // Recebe a mesa publicada. Devolve as jogadas novas, para quem quiser guardar no histórico.
     function atualizar(nova) {
         if (nova && !(Array.isArray(nova.cartas) && Array.isArray(nova.eventos))) nova = null;
-        if (!nova) { v = null; fecharFolha(); if (chamada) chamada.remove(); chamada = null; chamadaTipo = ""; fila = []; vistos = null; el.innerHTML = ""; return []; }
+        if (!nova) { v = null; fecharFolha(); if (chamada) chamada.remove(); chamada = null; chamadaTipo = ""; fila = []; vistos = null; desenhar(); return []; }
         // o mesmo estado chega de novo a cada sinal de vida do painel: não precisa redesenhar
         const texto = JSON.stringify(nova);
         if (v && texto === ultima) return [];
@@ -363,5 +497,5 @@ function criar(el, ctx) {
     return { atualizar, resposta, redesenhar: desenhar, vista: () => v, esperando: () => !!esperando };
 }
 
-window.FRMesa = { criar, miniatura };
+window.FRMesa = { criar, miniatura, fotoLeve, formacao, resumoEfeitos };
 })();

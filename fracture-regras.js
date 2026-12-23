@@ -275,8 +275,8 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <p>São 12 pontos no level 1 e +3 por level. Nenhum atributo passa de <b>6 + level</b>.</p></section>
 <section><h3>Vida, energia e ímpeto</h3>
 <ul><li><b>Vida:</b> 20 + Constituição × 3 + level × 2.</li><li><b>Energia:</b> 20 + Vontade × 3 + Mental × 2.</li>
-<li><b>Ímpeto:</b> 1 + 1 a cada 4 de Presença, no máximo 6. Gaste 1 para rolar de novo um teste seu e ficar com o melhor. Volta no descanso longo.</li>
-<li><b>Descanso curto:</b> recupera 1/3 da vida e da energia. <b>Descanso longo:</b> recupera tudo.</li></ul></section>` },
+<li><b>Ímpeto:</b> 1 + 1 a cada 4 de Presença, no máximo 6. Gaste 1 para rolar de novo um teste seu e ficar com o melhor.</li>
+<li><b>Fim do combate:</b> todo jogador que participou recupera a vida, a energia e o ímpeto inteiros, na hora.</li></ul></section>` },
 { id: "mesa", nome: "A mesa de cartas", html: `
 <section><h3>Como a mesa funciona</h3>
 <p>Quando você conecta com o código, a mesa aparece na aba <b>Mesa</b>. Jogadores ficam à esquerda, NPCs e inimigos à direita, e cada um é uma carta com foto, nome e vida.</p>
@@ -287,20 +287,20 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <ol><li><b>Iniciativa:</b> o mestre chama e aparece um dado na sua tela. Gire: d20 + Agilidade + Reflexo. Os inimigos giram sozinhos e a ordem se monta do maior para o menor.</li>
 <li><b>Mão de cartas:</b> 3 habilidades suas são sorteadas e você escolhe a quarta entre as que sobraram. Neste combate valem só essas 4, mais o ataque básico e as perícias. Tenha pelo menos <b>4 habilidades</b> na ficha.</li>
 <li><b>Turnos:</b> a carta de quem está na vez brilha. Na sua vez, clique em um inimigo ou aliado, escolha a ação e pronto: o dado rola e dano, cura, energia e condições já são aplicados.</li>
-<li><b>Fim do turno:</b> clique em <b>Encerrar meu turno</b>. O combate termina quando o mestre encerrar.</li></ol></section>
+<li><b>Fim do turno:</b> usou a ação, o turno passa sozinho depois de uns segundos. Se não quiser agir, clique em <b>Passar a vez</b>. O combate termina quando o mestre encerrar, e aí a vida, a energia e o ímpeto dos jogadores voltam ao máximo.</li></ol></section>
 <section><h3>O que dá para fazer com um alvo</h3>
 <ul><li><b>Atacar:</b> ataque básico com a sua arma contra a defesa do alvo.</li>
 <li><b>Habilidade:</b> uma carta da sua mão. As de vários alvos deixam marcar quem mais entra.</li>
 <li><b>Perícia:</b> contra um inimigo, ele resiste. Com um aliado, o teste sai aberto e o mestre diz o que acontece.</li>
 <li>Vantagem, desvantagem e bônus ficam embaixo da escolha. Use quando o mestre mandar.</li></ul></section>
 <section><h3>Botões que aparecem na hora</h3>
-<ul><li><b>Bloquear:</b> quando um golpe acerta você.</li><li><b>Contra-atacar:</b> quando erram você por 5 ou mais.</li><li><b>Usar ímpeto:</b> quando o seu teste falha.</li></ul>
-<p>Eles valem até o turno passar.</p></section>` },
+<ul><li><b>Bloquear ou desviar:</b> quando um golpe acerta você.</li><li><b>Contra-atacar:</b> quando erram você por 5 ou mais.</li><li><b>Usar ímpeto:</b> quando o seu teste falha.</li></ul>
+<p>Você tem uns 12 segundos para escolher, e a barrinha amarela mostra o tempo. Com <b>Deixar passar</b>, o jogo segue na hora.</p></section>` },
 { id: "combate", nome: "Combate", html: `
 <section><h3>O turno</h3>
-<ul><li><b>Cada turno:</b> uma ação padrão e um movimento. Uma ação completa gasta os dois.</li>
-<li>Ataque básico, teste de perícia e a maioria das habilidades gastam a <b>ação padrão</b>.</li>
-<li>Habilidade <b>livre</b> não gasta nada, e a de <b>reação</b> pode ser usada fora da sua vez.</li>
+<ul><li><b>Cada turno:</b> uma ação padrão, um movimento e uma habilidade livre. A ação completa gasta a ação e o movimento.</li>
+<li>Ataque básico, teste de perícia e a maioria das habilidades gastam a <b>ação padrão</b>. Quando ela acaba, o turno acaba, então use antes o que for livre ou de movimento.</li>
+<li>Habilidade de <b>reação</b> pode ser usada fora da sua vez.</li>
 <li>Com vida 0, a pessoa cai e a vez dela é pulada até alguém curar.</li></ul></section>
 <section><h3>Ataque e dano</h3>
 <ul><li><b>Ataque:</b> d20 + Luta, Pontaria ou Magia contra a <b>defesa</b> do alvo. Igualou, acertou.</li>
@@ -311,24 +311,28 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <section><h3>Reações</h3>
 <p>Uma por rodada. Volta no começo do seu turno.</p>
 <ul><li><b>Bloquear:</b> d20 + Resistência contra o total do ataque. Passou, leva metade do dano.</li>
+<li><b>Desviar:</b> d20 + Reflexo − 5 contra o total do ataque. Passou, não leva nada.</li>
 <li><b>Contra-atacar:</b> se o inimigo errar por 5 ou mais, faça um ataque básico nele.</li>
 <li><b>Proteger:</b> se estiver ao lado de um aliado, leva o golpe no lugar dele. Avise o mestre, que passa o dano para você.</li></ul></section>` },
 { id: "habilidades", nome: "Habilidades", html: `
 <section><h3>Usar uma habilidade</h3>
-<ul><li><b>De dano:</b> d20 + o seu ataque sem contar a arma, contra a defesa do alvo. Acertou, rola o dano dela.</li>
-<li><b>De cura:</b> não precisa acertar. Rola e recupera a vida.</li>
-<li><b>Só efeito:</b> em aliado funciona sempre. Contra um inimigo, precisa acertar como a de dano.</li>
+<ul><li><b>Dano:</b> d20 + o seu ataque sem contar a arma, contra a defesa do alvo. Acertou, rola o dano dela.</li>
+<li><b>Debuff:</b> entra no inimigo quando você acerta.</li>
+<li><b>Cura e buff:</b> em você ou em um aliado, funcionam sempre, sem precisar acertar.</li>
+<li>Uma habilidade pode misturar tudo. Em inimigo, ele leva o dano e o debuff, e a cura e o buff ficam com você se acertar.</li>
+<li>O mesmo efeito não acumula: vale o mais novo.</li>
 <li>A <b>energia</b> sai na hora de usar, acertando ou não.</li>
 <li><b>DT:</b> se o mestre pedir para o alvo resistir a algo, ele testa contra a sua DT, que é 10 + o seu ataque sem contar a arma.</li></ul></section>
 <section><h3>Montar uma habilidade</h3>
 <p>Na aba <b>Poderes</b>, abra a habilidade e preencha. A mesa usa estes campos:</p>
-<ul><li><b>Dano ou cura:</b> os dados, como 2d8+3, e se o número é dano ou cura. No automático, a ficha descobre pelo texto.</li>
+<ul><li><b>O que ela faz:</b> marque Dano, Cura, Buff ou Debuff, um ou mais.</li>
+<li><b>Dano e cura:</b> escreva os dados, como 2d8+3. A ficha mostra a média.</li>
+<li><b>Buff e debuff:</b> escolha o que muda (ataque, defesa, dano, perícias) e quanto, ou uma condição pronta. Buff também pode recuperar vida todo turno.</li>
+<li><b>Quanto tempo dura:</b> em rodadas, contadas nos turnos de quem está com o efeito. "A cena toda" dura até o combate acabar.</li>
 <li><b>Alvos:</b> um só ou vários de uma vez.</li>
-<li><b>Condição que causa:</b> entra sozinha no alvo quando acerta.</li>
-<li><b>Duração:</b> quantas rodadas a condição fica. "Cena" dura até alguém tirar.</li>
 <li><b>Execução:</b> padrão, movimento, completa, livre ou reação.</li></ul></section>
 <section><h3>Quanto custa</h3>
-${tabela(["Força", "Energia", "Referência"], [["Leve", "10% da máxima", "dano da arma +35%, ou uma condição por 1 rodada"], ["Média", "20%", "+70%, ou dano normal em vários alvos"], ["Pesada", "35%", "+130%, ou vários alvos com condição"]])}</section>` },
+${tabela(["Força", "Energia", "Referência"], [["Leve", "10% da máxima", "dano da arma +35%, condição por 1 rodada, ou +2 por 2 rodadas"], ["Média", "20%", "+70%, dano normal em vários alvos, ou +3 por 3 rodadas"], ["Pesada", "35%", "+130%, vários alvos com condição, ou +5 por 3 rodadas"]])}</section>` },
 { id: "pericias", nome: "Perícias", html: `
 <section><h3>Treino</h3><p>São 5 pontos no level 1 e +1 a cada 2 levels. Cada ponto sobe um degrau: Treinado (+2), Especializado (+4), Mestre (+6).</p></section>
 <section><h3>Contra alguém</h3><p>Se você testa uma perícia contra um inimigo na mesa, o número a bater é <b>10 + a perícia que ele usa para resistir</b>. As que não estão na lista resistem com a mesma perícia.</p>
@@ -344,7 +348,7 @@ ${tabela(["Condição", "Efeito"], CONDICOES.map(c => [c.nome, c.efeito]))}
 <li>Clique em <b>Chamar iniciativa</b>. O dado aparece na tela de cada jogador. Se alguém demorar, use <b>Girar por quem falta</b>.</li>
 <li>Cada jogador monta a mão de 4 cartas. Se alguém sumir, use <b>Começar sem esperar</b>.</li>
 <li>Na vez de um NPC, clique no alvo e escolha a ação. NPCs podem usar todas as habilidades deles.</li>
-<li>Passe com <b>Próximo turno</b> e termine com <b>Encerrar combate</b>.</li></ol></section>
+<li>Depois da ação, o turno passa sozinho. Para segurar, desligue <b>Passar sozinho</b>. Termine com <b>Encerrar combate</b>: os jogadores recuperam tudo sozinhos, e os NPCs ficam como estavam.</li></ol></section>
 <section><h3>Ajustes na mão</h3>
 <ul><li>Embaixo da mesa dá para mudar vida, iniciativa e condições de qualquer um, e colocar ou tirar gente no meio do combate.</li>
 <li>Se um jogador cair da conexão, escolha a carta dele em <b>Quem age</b> e jogue por ele.</li>
