@@ -1,0 +1,309 @@
+/* FRACTURE — regras do sistema (v6)
+   Este arquivo é a única fonte das contas: a ficha (index.html) e o painel (mestre.html) usam os dois a mesma cópia.
+   Mudou uma fórmula aqui, mudou nos dois lados. */
+(function (raiz) {
+"use strict";
+
+const VERSAO = 6;
+const ATRIBUTOS = ["fis", "men", "con", "agi", "pre", "von"];
+const NOMES_ATRIBUTOS = { fis: "Físico", men: "Mental", con: "Constituição", agi: "Agilidade", pre: "Presença", von: "Vontade" };
+const USO_ATRIBUTOS = {
+    fis: "acerto e dano de armas",
+    men: "energia e investigação",
+    con: "vida e resistência",
+    agi: "defesa e iniciativa",
+    pre: "ímpeto e interação",
+    von: "energia e magia"
+};
+
+const PERICIAS = [
+    { chave: "luta", nome: "Luta", atributo: "fis", uso: "acertar corpo a corpo" },
+    { chave: "pontaria", nome: "Pontaria", atributo: "fis", uso: "acertar à distância" },
+    { chave: "atletismo", nome: "Atletismo", atributo: "fis", uso: "correr, saltar, escalar, agarrar" },
+    { chave: "investigacao", nome: "Investigação", atributo: "men", uso: "achar pistas e ligar fatos" },
+    { chave: "inteligencia", nome: "Inteligência", atributo: "men", uso: "conhecimento e tecnologia" },
+    { chave: "percepcao", nome: "Percepção", atributo: "men", uso: "notar o que está escondido" },
+    { chave: "criminalidade", nome: "Criminalidade", atributo: "men", uso: "fechaduras, furtos, submundo" },
+    { chave: "resistencia", nome: "Resistência", atributo: "con", uso: "bloquear, aguentar veneno e dor" },
+    { chave: "determinacao", nome: "Determinação", atributo: "con", uso: "continuar de pé, resistir a medo" },
+    { chave: "sobrevivencia", nome: "Sobrevivência", atributo: "con", uso: "rastrear, acampar, clima hostil" },
+    { chave: "reflexo", nome: "Reflexo", atributo: "agi", uso: "soma na defesa, escapar de áreas" },
+    { chave: "iniciativa", nome: "Iniciativa", atributo: "agi", uso: "agir antes no combate" },
+    { chave: "furtividade", nome: "Furtividade", atributo: "agi", uso: "esconder-se, seguir, fugir" },
+    { chave: "persuasao", nome: "Persuasão", atributo: "pre", uso: "convencer, negociar, seduzir" },
+    { chave: "enganacao", nome: "Enganação", atributo: "pre", uso: "mentir, distrair, disfarçar" },
+    { chave: "adestramento", nome: "Adestramento", atributo: "pre", uso: "lidar com criaturas e aliados" },
+    { chave: "magia", nome: "Magia", atributo: "von", uso: "acertar e controlar magias" },
+    { chave: "controle", nome: "Controle", atributo: "von", uso: "manter a calma e a influência estável" },
+    { chave: "pressentimento", nome: "Pressentimento", atributo: "von", uso: "sentir perigo e intenções" }
+];
+// perícias da v5 que foram juntadas: a ficha fica com o maior nível entre as duas e os pontos da outra voltam
+const PERICIAS_JUNTADAS = { diplomacia: "persuasao", seducao: "persuasao", distracao: "enganacao", fuga: "furtividade", tranquilidade: "controle" };
+
+const TIERS = ["Treinado", "Especializado", "Mestre"];
+const TIERS_BONUS = [2, 4, 6];
+
+const ARMAS_CLASSES = {
+    leve: { nome: "Leve", dado: "1d6", acerto: 1 },
+    media: { nome: "Média", dado: "1d8", acerto: 0 },
+    pesada: { nome: "Pesada", dado: "1d12", acerto: -1 },
+    outra: { nome: "Outra", dado: "1d8", acerto: 0 }
+};
+const ARMAS_TIPOS = { luta: "Corpo a corpo", pontaria: "À distância", magia: "Mágica" };
+
+// Patente: o quanto uma ficha do mestre pesa no combate, sem mexer no nível dela
+const PATENTES = {
+    normal: { nome: "Rival", vida: 1, dano: 1, acoes: 1, desc: "mesma força de um jogador do nível dele" },
+    lacaio: { nome: "Lacaio", vida: 0.3, dano: 0.5, acoes: 1, desc: "cai em 1 ou 2 golpes; use em bando" },
+    comum: { nome: "Comum", vida: 0.7, dano: 0.8, acoes: 1, desc: "um por jogador dá uma luta fácil" },
+    elite: { nome: "Elite", vida: 1.8, dano: 1.35, acoes: 1, desc: "vale por dois jogadores" },
+    chefe: { nome: "Chefe", vida: 3.8, dano: 1.3, acoes: 2, desc: "encara 4 jogadores do mesmo nível; 2 ações por rodada" },
+    lendario: { nome: "Lendário", vida: 4, dano: 1.05, acoes: 3, desc: "luta final, pode dar errado; 3 ações por rodada" }
+};
+const ORDEM_PATENTES = ["lacaio", "comum", "normal", "elite", "chefe", "lendario"];
+
+const CONDICOES = [
+    { id: "caido", nome: "No chão", atq: -2, def: -2, efeito: "−2 no ataque e na defesa. Levantar gasta o movimento." },
+    { id: "atordoado", nome: "Atordoado", atq: 0, def: -2, perdeAcao: true, efeito: "Perde a ação padrão e fica com −2 na defesa." },
+    { id: "sangrando", nome: "Sangrando", atq: 0, def: 0, efeito: "No começo do turno perde 5% da vida máxima (mínimo 2)." },
+    { id: "envenenado", nome: "Envenenado", atq: -2, def: 0, efeito: "−2 em ataques e testes." },
+    { id: "cego", nome: "Cego", atq: -4, def: -2, efeito: "−4 no ataque e −2 na defesa." },
+    { id: "lento", nome: "Lento", atq: 0, def: -1, efeito: "Metade do deslocamento e −1 na defesa." },
+    { id: "preso", nome: "Preso", atq: -2, def: -2, efeito: "Não se move, −2 no ataque e na defesa. Atletismo ou Furtividade para sair." },
+    { id: "amedrontado", nome: "Amedrontado", atq: -2, def: 0, efeito: "−2 no ataque e não se aproxima da fonte do medo." },
+    { id: "enfraquecido", nome: "Enfraquecido", atq: 0, def: 0, dano: 0.5, efeito: "Causa metade do dano." },
+    { id: "protegido", nome: "Protegido", atq: 0, def: 2, bom: true, efeito: "+2 na defesa." },
+    { id: "inspirado", nome: "Inspirado", atq: 2, def: 0, bom: true, efeito: "+2 em ataques e testes." },
+    { id: "furioso", nome: "Furioso", atq: 1, def: -2, dano: 1.25, bom: true, efeito: "+1 no ataque, +25% de dano, −2 na defesa." }
+];
+
+const DIFICULDADES = [
+    { nome: "Fácil", dt: 8 }, { nome: "Média", dt: 12 }, { nome: "Difícil", dt: 16 }, { nome: "Muito difícil", dt: 20 }, { nome: "Heroica", dt: 25 }
+];
+
+/* ---------- utilidades ---------- */
+function num(v, padrao) { const n = parseInt(v, 10); return isNaN(n) ? (padrao === undefined ? 0 : padrao) : n; }
+function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+function sinal(n) { return (n < 0 ? "−" : "+") + Math.abs(n); }
+
+/* ---------- progressão ---------- */
+function pontosAtributo(nivel) { return 12 + (nivel - 1) * 3; }
+function tetoAtributo(nivel) { return 6 + nivel; }
+function pontosPericia(nivel) { return 5 + Math.floor((nivel - 1) / 2); }
+// +1 a cada 2 pontos até 10; depois disso, +1 a cada 4
+function bonusAtributo(v) { return v <= 10 ? Math.floor(v / 2) : 5 + Math.floor((v - 10) / 4); }
+
+function vidaBase(con, lv) { return 20 + con * 3 + lv * 2; }
+function energiaBase(von, men) { return 20 + von * 3 + men * 2; }
+
+/* ---------- dados ---------- */
+function rolarDado(lados, rng) { return Math.floor((rng || Math.random)() * lados) + 1; }
+
+// Lê expressões como "2d6+4", "1d8 + 1d6 - 2". Devolve null se não for uma expressão de dados.
+function lerDados(texto) {
+    const t = String(texto === undefined || texto === null ? "" : texto).toLowerCase().replace(/\s+/g, "").replace(/−/g, "-");
+    if (!t || !/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/.test(t)) return null;
+    const partes = [];
+    (t.match(/[+-]?(\d*d\d+|\d+)/g) || []).forEach(p => {
+        const s = p[0] === "-" ? -1 : 1;
+        const c = p.replace(/^[+-]/, "");
+        if (c.indexOf("d") >= 0) {
+            const [q, l] = c.split("d");
+            partes.push({ s, qtd: clamp(q === "" ? 1 : num(q, 1), 0, 100), lados: clamp(num(l, 6), 1, 1000) });
+        } else partes.push({ s, fixo: num(c, 0) });
+    });
+    return partes;
+}
+function mediaDados(texto) {
+    const p = lerDados(texto);
+    return p ? p.reduce((a, x) => a + x.s * (x.fixo !== undefined ? x.fixo : x.qtd * (x.lados + 1) / 2), 0) : 0;
+}
+function rolarExpressao(texto, rng) {
+    const p = lerDados(texto);
+    if (!p) return null;
+    let total = 0;
+    const det = [];
+    p.forEach(x => {
+        if (x.fixo !== undefined) { total += x.s * x.fixo; if (x.fixo) det.push((x.s < 0 ? "− " : (det.length ? "+ " : "")) + x.fixo); return; }
+        const r = [];
+        for (let i = 0; i < x.qtd; i++) r.push(rolarDado(x.lados, rng));
+        const soma = r.reduce((a, b) => a + b, 0);
+        total += x.s * soma;
+        det.push((x.s < 0 ? "− " : (det.length ? "+ " : "")) + `${x.qtd}d${x.lados} [${r.join(", ")}]`);
+    });
+    return { total, detalhe: det.join(" ") };
+}
+// Teste de d20. modo: "" normal, "vantagem" (rola 2 e fica com o maior), "desvantagem" (fica com o menor)
+function rolarTeste(bonus, modo, dt, rng) {
+    const a = rolarDado(20, rng), b = modo ? rolarDado(20, rng) : null;
+    const d20 = modo === "vantagem" ? Math.max(a, b) : modo === "desvantagem" ? Math.min(a, b) : a;
+    const total = d20 + bonus;
+    const critico = d20 === 20, desastre = d20 === 1;
+    let sucesso = null;
+    if (dt !== null && dt !== undefined && dt !== "") sucesso = critico ? true : desastre ? false : total >= num(dt, 0);
+    return { d20, dados: modo ? [a, b] : [a], bonus, total, critico, desastre, sucesso };
+}
+
+/* ---------- ficha ---------- */
+function nivel(est) { return clamp(num(est.campos.nivel, 1), 1, 300); }
+function atributoBruto(est, id) { return Math.max(1, num(est.campos[id], 1)); }
+// Ponto acima do teto do level continua guardado na ficha, só não conta até o level alcançar
+function atributo(est, id) { return Math.min(atributoBruto(est, id), tetoAtributo(nivel(est))); }
+function pontosRestantes(est) { return pontosAtributo(nivel(est)) - (ATRIBUTOS.reduce((s, id) => s + atributoBruto(est, id), 0) - 6); }
+function acimaDoTeto(est) { const t = tetoAtributo(nivel(est)); return ATRIBUTOS.filter(id => atributoBruto(est, id) > t); }
+function limitarAtributo(est, id, val) {
+    val = Math.max(1, num(val, 1));
+    const outros = ATRIBUTOS.filter(a => a !== id).reduce((s, a) => s + atributoBruto(est, a), 0);
+    const porPontos = Math.max(1, pontosAtributo(nivel(est)) - (outros - 6));
+    return Math.min(val, porPontos, tetoAtributo(nivel(est)));
+}
+function periciasRestantes(est) { return pontosPericia(nivel(est)) - Object.values(est.pericias).reduce((s, i) => s + i + 1, 0); }
+function treino(est, chave) {
+    const i = est.pericias[chave];
+    return i === undefined ? { bonus: 0, tier: "Sem treino" } : { bonus: TIERS_BONUS[i], tier: TIERS[i] };
+}
+function alternarPericia(est, chave, idx) {
+    const atual = est.pericias[chave];
+    if (atual === idx) { if (idx === 0) delete est.pericias[chave]; else est.pericias[chave] = idx - 1; return true; }
+    const extra = (idx + 1) - (atual === undefined ? 0 : atual + 1);
+    if (extra > 0 && extra > periciasRestantes(est)) return false;
+    est.pericias[chave] = idx;
+    return true;
+}
+function bonusPericia(est, chave) {
+    const p = PERICIAS.find(x => x.chave === chave);
+    return bonusAtributo(atributo(est, p.atributo)) + treino(est, chave).bonus;
+}
+function patente(est) { return PATENTES[est.campos.patente] || PATENTES.normal; }
+
+// Todos os números de combate de uma ficha
+function combate(est) {
+    const c = est.campos, at = {};
+    ATRIBUTOS.forEach(id => { at[id] = atributo(est, id); });
+    const pat = patente(est);
+    const lv = nivel(est);
+    const vidaMax = Math.max(1, Math.round(vidaBase(at.con, lv) * pat.vida));
+    const energiaMax = energiaBase(at.von, at.men);
+
+    let tipo = ARMAS_TIPOS[c["arma-tipo"]] ? c["arma-tipo"] : "";
+    if (!tipo) tipo = Object.keys(ARMAS_TIPOS).reduce((m, k) => (bonusPericia(est, k) > bonusPericia(est, m) ? k : m), "luta");
+    const classeId = ARMAS_CLASSES[c["arma-classe"]] ? c["arma-classe"] : "media";
+    const classe = ARMAS_CLASSES[classeId];
+    const dado = classeId === "outra" && lerDados(c["arma-dado"]) ? String(c["arma-dado"]).trim() : classe.dado;
+    const attr = tipo === "magia" ? at.von : at.fis;
+    const bonusArma = num(c["arma-bonus"], 0);
+    const fixo = Math.round((Math.floor((attr + lv) / 2) + bonusArma) * pat.dano);
+    const dadoMedio = mediaDados(dado) * pat.dano;
+
+    return {
+        at, vidaMax, energiaMax, tipo, dado, fixo,
+        ataque: bonusPericia(est, tipo) + classe.acerto,
+        defesa: 10 + bonusPericia(est, "reflexo") + num(c["def-bonus"], 0),
+        iniciativa: bonusPericia(est, "iniciativa"),
+        bloqueio: bonusPericia(est, "resistencia"),
+        dt: 10 + bonusPericia(est, tipo),
+        impetoMax: clamp(1 + Math.floor(at.pre / 4), 1, 6),
+        danoFator: pat.dano,
+        danoTexto: (pat.dano === 1 ? dado : `${dado} ×${String(pat.dano).replace(".", ",")}`) + (fixo ? ` ${fixo < 0 ? "−" : "+"} ${Math.abs(fixo)}` : ""),
+        danoMedio: Math.round((dadoMedio + fixo) * 10) / 10,
+        acoes: pat.acoes, patente: pat
+    };
+}
+// Rola o dano do ataque básico. Crítico: +50% no total.
+function rolarDano(cb, opts, rng) {
+    opts = opts || {};
+    const r = rolarExpressao(cb.dado, rng);
+    let total = r.total * cb.danoFator + cb.fixo;
+    if (opts.critico) total *= 1.5;
+    if (opts.fator) total *= opts.fator;
+    total = Math.max(1, Math.ceil(total));
+    return { total, detalhe: `${r.detalhe}${cb.danoFator !== 1 ? " ×" + String(cb.danoFator).replace(".", ",") : ""}${cb.fixo ? ` ${sinal(cb.fixo)}` : ""}${opts.critico ? " ×1,5 (crítico)" : ""}${opts.fator && opts.fator !== 1 ? ` ×${String(opts.fator).replace(".", ",")} (condição)` : ""}` };
+}
+
+/* ---------- compatibilidade com fichas antigas ---------- */
+// Aceita ficha de qualquer versão e devolve no formato atual. Pode ser chamada várias vezes sem efeito extra.
+function migrarPericias(per) {
+    const out = {};
+    if (!per || typeof per !== "object" || Array.isArray(per)) return out;
+    Object.keys(per).forEach(k => {
+        const i = per[k];
+        if (i !== 0 && i !== 1 && i !== 2) return;
+        const chave = PERICIAS_JUNTADAS[k] || k;
+        if (!PERICIAS.some(p => p.chave === chave)) return;
+        if (out[chave] === undefined || i > out[chave]) out[chave] = i;
+    });
+    return out;
+}
+
+// Traz uma ficha de versão anterior para as regras atuais. Devolve a lista do que mudou (vazia se já estava em dia).
+function migrarEstado(est) {
+    const mudancas = [];
+    const antiga = num(est.versao, 0) < VERSAO;
+    const antes = est.pericias && typeof est.pericias === "object" ? est.pericias : {};
+    est.pericias = migrarPericias(antes);
+    if (!antiga) return mudancas;
+    if (!est.campos || typeof est.campos !== "object" || Array.isArray(est.campos)) est.campos = {};
+    const c = est.campos;
+    const nomes = { diplomacia: "Diplomacia", seducao: "Sedução", distracao: "Distração", fuga: "Fuga", tranquilidade: "Tranquilidade" };
+    Object.keys(PERICIAS_JUNTADAS).forEach(k => {
+        if (antes[k] !== undefined && antes[k] !== null) mudancas.push(`${nomes[k]} agora faz parte de ${PERICIAS.find(p => p.chave === PERICIAS_JUNTADAS[k]).nome}`);
+    });
+    // quem estava com vida ou energia cheia continua cheio com o máximo novo
+    const con = atributoBruto(est, "con"), von = atributoBruto(est, "von");
+    if (num(c.vidaAtual, -1) >= 20 + con * 5) c.vidaAtual = "";
+    if (num(c.energiaAtual, -1) >= 20 + von * 5) c.energiaAtual = "";
+    const teto = acimaDoTeto(est);
+    if (teto.length) mudancas.push(`${teto.map(a => NOMES_ATRIBUTOS[a]).join(", ")} acima do limite do level (${tetoAtributo(nivel(est))}): redistribua os pontos que sobraram`);
+    est.versao = VERSAO;
+    return mudancas;
+}
+
+const REGRAS_HTML = `
+<div class="regras">
+<section><h3>O teste</h3>
+<p class="regra-formula">d20 + bônus do atributo + treino da perícia</p>
+<p>O bônus sobe <b>+1 a cada 2 pontos</b> até o atributo 10 e <b>+1 a cada 4</b> depois disso. A ficha já faz essa conta. Treinado soma +2, Especializado +4 e Mestre +6.</p>
+<table><thead><tr><th>Dificuldade</th><th>Número</th></tr></thead><tbody>${DIFICULDADES.map(d => `<tr><td>${d.nome}</td><td>${d.dt}</td></tr>`).join("")}</tbody></table>
+<p><b>20 no dado</b> sempre passa e <b>1 no dado</b> sempre falha. Com vantagem, role dois d20 e fique com o maior. Com desvantagem, fique com o menor.</p></section>
+<section><h3>Atributos</h3>
+<table><thead><tr><th>Atributo</th><th>Para que serve</th></tr></thead><tbody>${ATRIBUTOS.map(a => `<tr><td>${NOMES_ATRIBUTOS[a]}</td><td>${USO_ATRIBUTOS[a]}</td></tr>`).join("")}</tbody></table>
+<p>São 12 pontos no level 1 e +3 por level. Nenhum atributo passa de <b>6 + level</b>. Perícias: 5 pontos no level 1 e +1 a cada 2 levels.</p></section>
+<section><h3>Combate</h3>
+<ul><li><b>Turno:</b> uma ação padrão e um movimento. Uma ação completa gasta os dois.</li>
+<li><b>Ataque:</b> d20 + Luta, Pontaria ou Magia contra a <b>defesa</b> do alvo. Igualou, acertou.</li>
+<li><b>Defesa:</b> 10 + bônus de Agilidade + Reflexo. É um número fixo, ninguém rola para defender.</li>
+<li><b>Dano:</b> dado da arma + metade de (atributo + level). O atributo é Físico, ou Vontade se a arma for mágica.</li>
+<li><b>Crítico:</b> 20 no dado acerta sempre e causa 50% a mais de dano.</li>
+<li><b>Habilidade contra o alvo:</b> ele testa contra a sua DT, que é 10 + o seu ataque sem contar a arma.</li></ul></section>
+<section><h3>Reações</h3>
+<p>Uma por rodada.</p>
+<ul><li><b>Bloquear:</b> d20 + Resistência contra o total do ataque. Passou, leva metade do dano.</li>
+<li><b>Proteger:</b> se estiver ao lado de um aliado, leva o golpe no lugar dele.</li>
+<li><b>Contra-atacar:</b> se o inimigo errar por 5 ou mais, faça um ataque básico nele.</li></ul></section>
+<section><h3>Vida, energia e ímpeto</h3>
+<ul><li><b>Vida:</b> 20 + Constituição × 3 + level × 2.</li><li><b>Energia:</b> 20 + Vontade × 3 + Mental × 2.</li>
+<li><b>Ímpeto:</b> 1 + 1 a cada 4 de Presença, no máximo 6. Gaste 1 para rolar de novo um teste seu e ficar com o melhor. Volta no descanso longo.</li>
+<li><b>Descanso curto:</b> recupera 1/3 da vida e da energia. <b>Descanso longo:</b> recupera tudo.</li></ul></section>
+<section><h3>Armas</h3>
+<table><thead><tr><th>Classe</th><th>Dano</th><th>Acerto</th></tr></thead><tbody>
+<tr><td>Leve</td><td>1d6</td><td>+1</td></tr><tr><td>Média</td><td>1d8</td><td>0</td></tr><tr><td>Pesada</td><td>1d12</td><td>−1</td></tr></tbody></table>
+<h3>Custo de habilidades</h3>
+<table><thead><tr><th>Força</th><th>Energia</th><th>Referência</th></tr></thead><tbody>
+<tr><td>Leve</td><td>10% da máxima</td><td>dano da arma +35%, ou uma condição por 1 rodada</td></tr>
+<tr><td>Média</td><td>20%</td><td>+70%, ou dano normal em área</td></tr>
+<tr><td>Pesada</td><td>35%</td><td>+130%, ou área com condição</td></tr></tbody></table></section>
+<section class="regra-larga"><h3>Condições</h3>
+<table><thead><tr><th>Condição</th><th>Efeito</th></tr></thead><tbody>${CONDICOES.map(c => `<tr><td>${c.nome}</td><td>${c.efeito}</td></tr>`).join("")}</tbody></table></section>
+</div>`;
+
+const API = {
+    VERSAO, ATRIBUTOS, NOMES_ATRIBUTOS, USO_ATRIBUTOS, PERICIAS, PERICIAS_JUNTADAS, TIERS, TIERS_BONUS, ARMAS_CLASSES, ARMAS_TIPOS,
+    PATENTES, ORDEM_PATENTES, CONDICOES, DIFICULDADES, REGRAS_HTML,
+    num, clamp, sinal, pontosAtributo, tetoAtributo, pontosPericia, bonusAtributo, vidaBase, energiaBase,
+    rolarDado, lerDados, mediaDados, rolarExpressao, rolarTeste,
+    nivel, atributo, atributoBruto, pontosRestantes, acimaDoTeto, limitarAtributo, periciasRestantes, treino, alternarPericia, bonusPericia,
+    patente, combate, rolarDano, migrarPericias, migrarEstado
+};
+raiz.FR = API;
+if (typeof module !== "undefined" && module.exports) module.exports = API;
+})(typeof window !== "undefined" ? window : globalThis);

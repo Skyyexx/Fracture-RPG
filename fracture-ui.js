@@ -1,0 +1,92 @@
+/* FRACTURE — peças de tela usadas pela ficha e pelo painel: fundo, dado animado e avisos */
+(function () {
+"use strict";
+const semMovimento = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+function criarFundo() {
+    const d = document.createElement("div");
+    d.className = "fundo";
+    d.setAttribute("aria-hidden", "true");
+    const veio = "M62,0 L54,14 L66,27 L51,41 L60,55 L45,69 L57,83 L49,100";
+    d.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="halo" d="${veio}"/><path class="veio" d="${veio}"/>
+        <path class="fino" d="M54,14 L38,20 L33,31 L20,35 M66,27 L79,33 L84,45 L97,49 M51,41 L36,48 L30,60 L12,66 M60,55 L74,61 L78,73 L92,80 M45,69 L31,77 L28,90 M57,83 L70,88 L74,100 M38,20 L30,12 M79,33 L88,24 M36,48 L25,44"/></svg>`;
+    document.body.prepend(d);
+}
+
+let painel = null, tempo = null, giro = null;
+function fecharDado() {
+    clearTimeout(tempo); clearInterval(giro);
+    if (!painel) return;
+    const p = painel;
+    painel = null;
+    p.classList.add("saindo");
+    setTimeout(() => p.remove(), 260);
+}
+// item: { titulo, total, detalhe, grau, corGrau, critico, desastre }. botoes: [{ texto, acao }]
+function mostrarRolagem(item, botoes) {
+    clearTimeout(tempo); clearInterval(giro);
+    if (painel) painel.remove();
+    const p = document.createElement("div");
+    p.className = "dado-painel";
+    p.setAttribute("role", "status");
+    p.innerHTML = `<div class="dado"><svg viewBox="0 0 100 100"><polygon points="50,3 92,27 92,73 50,97 8,73 8,27"/><path d="M50,3 L22,65 L78,65 Z M22,65 L8,27 M78,65 L92,27 M22,65 L50,97 L78,65 M8,73 L22,65 M92,73 L78,65"/></svg><b></b></div>
+        <div class="dado-info"><strong></strong><p></p><div class="botoes"></div></div><button type="button" class="botao-remover" aria-label="Fechar">×</button>`;
+    const num = p.querySelector(".dado b"), info = p.querySelector(".dado-info p"), area = p.querySelector(".botoes");
+    p.querySelector("strong").textContent = item.titulo;
+    p.querySelector(".botao-remover").addEventListener("click", fecharDado);
+    const revelar = () => {
+        clearInterval(giro);
+        p.classList.remove("rolando");
+        if (item.critico) p.classList.add("critico");
+        if (item.desastre) p.classList.add("desastre");
+        num.textContent = item.total;
+        info.textContent = (item.critico ? "Crítico! " : item.desastre ? "Desastre. " : "") + (item.grau ? item.grau + ". " : "") + item.detalhe;
+        (botoes || []).forEach(b => {
+            const el = document.createElement("button");
+            el.type = "button"; el.className = "btn-mini"; el.textContent = b.texto;
+            el.addEventListener("click", () => { fecharDado(); b.acao(); });
+            area.appendChild(el);
+        });
+        tempo = setTimeout(fecharDado, (botoes || []).length ? 8000 : 5000);
+    };
+    painel = p;
+    document.body.appendChild(p);
+    if (semMovimento()) { revelar(); return; }
+    p.classList.add("rolando");
+    num.textContent = "?";
+    giro = setInterval(() => { num.textContent = 1 + Math.floor(Math.random() * 20); }, 60);
+    tempo = setTimeout(revelar, 480);
+}
+
+function avisar(texto, acao) {
+    let area = document.querySelector(".avisos");
+    if (!area) { area = document.createElement("div"); area.className = "avisos"; area.setAttribute("role", "status"); document.body.appendChild(area); }
+    const a = document.createElement("div");
+    a.className = "aviso";
+    const t = document.createElement("span");
+    t.textContent = texto;
+    a.appendChild(t);
+    if (acao) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "btn-mini"; b.textContent = acao.texto;
+        b.addEventListener("click", () => { a.remove(); acao.acao(); });
+        a.appendChild(b);
+    }
+    area.appendChild(a);
+    while (area.children.length > 3) area.firstChild.remove();
+    setTimeout(() => a.remove(), acao ? 7000 : 3800);
+}
+
+// Gráfico dos 6 atributos. valores e maximo na mesma escala.
+function radar(valores, nomes, maximo) {
+    const pt = (i, r) => { const a = -Math.PI / 2 + i * Math.PI / 3; return `${(100 + Math.cos(a) * r).toFixed(1)},${(100 + Math.sin(a) * r).toFixed(1)}`; };
+    const hex = r => [0, 1, 2, 3, 4, 5].map(i => pt(i, r)).join(" ");
+    return `<svg class="radar" viewBox="0 0 200 200" aria-hidden="true">${[24, 48, 72].map(r => `<polygon points="${hex(r)}"/>`).join("")}
+        ${[0, 1, 2, 3, 4, 5].map(i => { const [x, y] = pt(i, 72).split(","); return `<line x1="100" y1="100" x2="${x}" y2="${y}"/>`; }).join("")}
+        <polygon class="area" points="${valores.map((v, i) => pt(i, 8 + 64 * Math.min(1, v / Math.max(1, maximo)))).join(" ")}"/>
+        ${nomes.map((n, i) => { const [x, y] = pt(i, 89).split(","); return `<text x="${x}" y="${y}">${n}</text>`; }).join("")}</svg>`;
+}
+
+window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar };
+criarFundo();
+})();
