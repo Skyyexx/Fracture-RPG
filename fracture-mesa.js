@@ -44,8 +44,8 @@ function fotoLeve(url) {
 // Resumo de uma habilidade para a carta
 function rodadasTexto(x) { return x.rod === 0 ? "até o fim da cena" : x.rod === 1 ? "por 1 rodada" : `por ${x.rod} rodadas`; }
 function tagsHabilidade(h, apr) {
-    const e = C.efeitosDe(h, apr), nome = x => C.info(x).nome;
-    return [EXEC[h.execucao || ""], e.dano ? `dano ${e.dano}` : "", e.cura ? `cura ${e.cura}` : "", e.buff ? nome(e.buff) : "", e.debuff ? nome(e.debuff) : "", e.buff || e.debuff ? rodadasTexto(e.buff || e.debuff) : "", h.alvos === C.VARIOS ? "vários alvos" : ""].filter(Boolean).join(", ");
+    const e = C.efeitosDe(h, apr), nome = x => C.info(x).nome, per = C.periciaDe(h);
+    return [EXEC[h.execucao || ""], e.dano ? `dano ${e.dano}` : "", e.cura ? `cura ${e.cura}` : "", ...e.buffs.concat(e.debuffs).map(nome), e.buffs.length || e.debuffs.length ? rodadasTexto(e.buffs[0] || e.debuffs[0]) : "", per ? `testa ${per.nome}` : "", h.alvos === C.VARIOS ? "vários alvos" : ""].filter(Boolean).join(", ");
 }
 
 // Só a parte de efeitos, para o resumo na ficha
@@ -213,11 +213,11 @@ function criar(el, ctx) {
         const nomes = turnos() && k.mao ? k.mao.sorteadas.concat(k.mao.escolhida || []) : null;
         const lista = C.habilidadesValidas(est).filter(x => !nomes || nomes.indexOf(x.h.nome) >= 0);
         if (!lista.length) return "";
-        return `<div class="mj-mao"><h3>${nomes ? "Sua mão neste combate" : "Suas habilidades"}</h3><div class="mj-mao-cartas">${lista.map(({ h }) => cartaHab(h, h.nome === (k.mao || {}).escolhida && nomes ? "escolhida" : "")).join("")}</div>
+        return `<div class="mj-mao"><h3>${nomes ? "Sua mão neste combate" : "Suas habilidades"}</h3><div class="mj-mao-cartas">${lista.map(({ h }) => cartaHab(est, h, h.nome === (k.mao || {}).escolhida && nomes ? "escolhida" : "")).join("")}</div>
             ${nomes && k.mao.faltam ? `<p class="nota">Você entrou com ${lista.length} ${lista.length === 1 ? "habilidade" : "habilidades"}. O mínimo combinado é ${C.MAO_TOTAL}: complete a sua ficha antes do próximo combate.</p>` : ""}</div>`;
     }
-    function cartaHab(h, cls, atributos) {
-        const tag = atributos ? "button" : "div", custo = num(h.energia, 0);
+    function cartaHab(est, h, cls, atributos) {
+        const tag = atributos ? "button" : "div", custo = C.custoDe(h, FR.nivel(est), false);
         return `<${tag} class="mj-hab ${C.tipoHabilidade(h)} ${cls || ""}"${atributos ? ` type="button" ${atributos}` : ""}><em>${custo || "0"}</em><strong>${esc(h.nome)}</strong><small>${esc(tagsHabilidade(h, false))}</small><p>${esc(String(h.descricao || "").slice(0, 150))}</p></${tag}>`;
     }
 
@@ -347,7 +347,7 @@ function criar(el, ctx) {
         const botao = (acao, extra, titulo, sub, nao, cls) => `<button type="button" class="mj-acao ${cls || ""}" data-mj="${acao}" ${extra}${nao || esperando ? " disabled" : ""}><strong>${titulo}</strong><small>${nao ? esc(nao) : sub}</small></button>`;
         let corpo = "";
         if (ui.multi) {
-            const h = est.habilidades.find(x => x.nome === ui.multi.nome), ef = h ? C.efeitosDe(h, ui.multi.aprimorada) : {}, soRuim = !!(ef.dano || ef.debuff) && !(ef.cura || ef.buff);
+            const h = est.habilidades.find(x => x.nome === ui.multi.nome), ef = h ? C.efeitosDe(h, ui.multi.aprimorada) : { buffs: [], debuffs: [] }, soRuim = !!(ef.dano || ef.debuffs.length) && !(ef.cura || ef.buffs.length);
             corpo = `<p class="nota" style="margin-top:0">${esc(ui.multi.nome)} pega vários alvos. Marque quem mais entra.</p><div class="mj-extras">${v.cartas.filter(k => !(soRuim && (k.caido || k.id === ator.id))).map(k => `<button type="button" class="mj-extra${ui.extras.indexOf(k.id) >= 0 ? " on" : ""}" data-mj="extra" data-id="${esc(k.id)}" aria-pressed="${ui.extras.indexOf(k.id) >= 0}">${esc(k.nome)}</button>`).join("")}</div>
                 <div class="botoes"><button type="button" class="cheio" data-mj="multi-ok"${ui.extras.length && !esperando ? "" : " disabled"}>Rodar em ${ui.extras.length} ${ui.extras.length === 1 ? "alvo" : "alvos"}</button><button type="button" class="neutro" data-mj="multi-nao">Voltar</button></div>`;
         } else if (ui.aba === "ataque") {
@@ -358,8 +358,8 @@ function criar(el, ctx) {
             const lista = C.habilidadesValidas(est).filter(x => !mao || mao.indexOf(x.h.nome) >= 0);
             corpo = lista.map(({ h }) => {
                 const um = (x, apr) => {
-                    const custo = Math.max(0, num(x.energia, 0)), tipo = C.tipoHabilidade(h, apr), e = C.efeitosDe(h, apr);
-                    const leva = !!(e.dano || e.debuff) && (contra || !(e.cura || e.buff));
+                    const custo = C.custoDe(h, FR.nivel(est), apr), tipo = C.tipoHabilidade(h, apr), e = C.efeitosDe(h, apr);
+                    const leva = !!(e.dano || e.debuffs.length) && (contra || !(e.cura || e.buffs.length));
                     const nao = leva && !turnos() ? "o mestre precisa chamar a iniciativa" : leva && si ? "escolha outra pessoa" : leva && alvo.caido ? "esse alvo já caiu" : impedido(ator, h.execucao, custo);
                     return botao("hab", `data-n="${esc(h.nome)}"${apr ? ` data-apr="1"` : ""}`, `${esc(h.nome)}${apr ? " (aprimorada)" : ""} <em>${custo} de energia</em>`, esc(tagsHabilidade(h, apr)) + (x.descricao ? `<br>${esc(String(x.descricao).slice(0, 180))}` : ""), nao, tipo);
                 };
@@ -415,13 +415,13 @@ function criar(el, ctx) {
             return;
         }
         const sorteadas = k.mao.sorteadas, todas = C.habilidadesValidas(est).map(x => x.h);
-        const quarta = `<h3>Agora escolha a quarta carta</h3><div class="mj-mao-cartas escolher">${todas.filter(h => sorteadas.indexOf(h.nome) < 0).map(h => cartaHab(h, escolha === h.nome ? "on" : "", `data-mj="carta" data-n="${esc(h.nome)}" aria-pressed="${escolha === h.nome}"`)).join("")}</div>
+        const quarta = `<h3>Agora escolha a quarta carta</h3><div class="mj-mao-cartas escolher">${todas.filter(h => sorteadas.indexOf(h.nome) < 0).map(h => cartaHab(est, h, escolha === h.nome ? "on" : "", `data-mj="carta" data-n="${esc(h.nome)}" aria-pressed="${escolha === h.nome}"`)).join("")}</div>
             <button type="button" class="cheio" data-mj="levar"${escolha && !esperando ? "" : " disabled"}>${esperando ? "Enviando…" : "Levar para o combate"}</button>`;
         // o sorteio é desenhado uma vez só, senão a animação seria cortada no meio
         const aberta = chamada.querySelector(".mj-quarta");
         if (aberta) { aberta.innerHTML = quarta; return; }
         chamada.innerHTML = `<div class="mj-convite larga" role="dialog" aria-modal="true" aria-label="Escolha das cartas"><h2>Sorteando sua mão</h2><p>3 cartas saem do seu baralho. A quarta é você quem escolhe.</p>
-            <div class="mj-sorteio sorteando">${sorteadas.map((n, i) => `<div class="mj-vira" style="--i:${i}"><div class="mj-gira"><div class="mj-costas">${COSTAS}</div>${cartaHab(todas.find(h => h.nome === n) || { nome: n }, "")}</div></div>`).join("")}<div class="mj-baralho" aria-hidden="true"><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i></div></div>
+            <div class="mj-sorteio sorteando">${sorteadas.map((n, i) => `<div class="mj-vira" style="--i:${i}"><div class="mj-costas">${COSTAS}</div>${cartaHab(est, todas.find(h => h.nome === n) || { nome: n }, "")}</div>`).join("")}<div class="mj-baralho" aria-hidden="true"><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i><i>${COSTAS}</i></div></div>
             <div class="mj-quarta depois">${quarta}</div></div>`;
     }
 

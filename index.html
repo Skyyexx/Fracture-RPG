@@ -361,6 +361,7 @@ function updateAll() {
     const est = estadoRapido();
     const cb = FR.combate(est);
     const nv = FR.nivel(est), teto = FR.tetoAtributo(nv);
+    atualizarCustos(cb, nv);
 
     const restantes = FR.pontosRestantes(est);
     $("pontos").innerText = restantes;
@@ -506,12 +507,14 @@ function definirModo(m) {
 // Uso avulso, fora da mesa: gasta a energia e rola o que a habilidade tiver
 function usarHabilidade(h, aprimorada) {
     const v = aprimorada && h.ngc ? h.ngc : h, nome = (h.nome.trim() || "Habilidade") + (v !== h ? " (aprimorada)" : ""), e = FRCombate.efeitosDe(h, v !== h);
-    const custo = Math.max(0, FR.num(v.energia)), atual = FR.num($("energiaAtual").value);
+    const custo = FRCombate.custoDe(h, FR.nivel(estadoRapido()), v !== h), atual = FR.num($("energiaAtual").value);
     if (custo > atual) { FRUI.avisar(`Falta energia: ${nome} custa ${custo} e você tem ${atual}.`); return; }
     if (custo) mudarRecurso("energiaAtual", atual - custo);
+    const per = FRCombate.periciaDe(h);
+    if (per) rolarTeste(`${nome}, ${per.nome}`, FR.bonusPericia(estadoRapido(), per.chave));
     if (e.cura) rolarExpr(e.cura, e.dano ? nome + ", cura" : nome);
     if (e.dano) rolarExpr(e.dano, e.cura ? nome + ", dano" : nome);
-    if (!e.dano && !e.cura) FRUI.avisar(`${nome}: ${custo ? `−${custo} de energia.` : "sem custo."}`);
+    if (!e.dano && !e.cura && !per) FRUI.avisar(`${nome}: ${custo ? `−${custo} de energia.` : "sem custo."}`);
 }
 
 /* ---------- Poderes, habilidades e objetivos ---------- */
@@ -540,7 +543,16 @@ function criarObjetivoCard(d) { return criarSimplesCard("objetivosLista", "objet
 
 function adicionarBotaoNgc(container) {
     container.innerHTML = `<button type="button" class="botao-ngc">+ Versão aprimorada</button>`;
-    container.querySelector(".botao-ngc").addEventListener("click", () => { adicionarNgc(container, {}); agendarSalvamento(); });
+    container.querySelector(".botao-ngc").addEventListener("click", () => { adicionarNgc(container, {}); container.closest(".habilidade-card").resumir(); agendarSalvamento(); });
+}
+
+// O gasto das habilidades depende do level e da energia máxima
+let custosDe = "";
+function atualizarCustos(cb, nv) {
+    const chave = nv + "|" + cb.energiaMax;
+    if (chave === custosDe) return;
+    custosDe = chave;
+    document.querySelectorAll("#habilidadesLista .habilidade-card").forEach(c => c.resumir());
 }
 
 function adicionarNgc(container, dados) {
@@ -549,13 +561,13 @@ function adicionarNgc(container, dados) {
             <div class="ngc-titulo"><span>Versão aprimorada</span><button type="button" class="botao-remover ngc-remover" title="Remover versão aprimorada" aria-label="Remover versão aprimorada">×</button></div>
             <textarea class="ngc-descricao" rows="2" placeholder="O que muda nesta versão" aria-label="O que muda nesta versão">${escapeHtml(dados.descricao || "")}</textarea>
             <div class="row" style="align-items: flex-end;">
-                <div class="field"><label>Gasto de energia</label><input class="ngc-energia" inputmode="numeric" value="${escapeHtml(dados.energia || "")}"></div>
+                <div class="field"><label>Gasto de energia</label><input class="ngc-energia" data-energia-ngc inputmode="numeric" value="${escapeHtml(dados.energia || "")}"></div>
                 <div class="field"><label>Dano</label><input class="ngc-dano" placeholder="igual à normal" value="${escapeHtml(dados.dano || "")}"></div>
                 <div class="field"><label>Cura</label><input class="ngc-cura" placeholder="igual à normal" value="${escapeHtml(dados.cura || "")}"></div>
                 <button type="button" class="botao-ngc ngc-usar">Usar aprimorada</button>
             </div>
         </div>`;
-    container.querySelector(".ngc-remover").addEventListener("click", () => { adicionarBotaoNgc(container); agendarSalvamento(); });
+    container.querySelector(".ngc-remover").addEventListener("click", () => { adicionarBotaoNgc(container); container.closest(".habilidade-card").resumir(); agendarSalvamento(); });
     container.querySelector(".ngc-usar").addEventListener("click", () => {
         const card = container.closest(".habilidade-card");
         usarHabilidade(lerHabilidade(card), true);
@@ -580,7 +592,7 @@ function criarHabilidadeCard(dados) {
             <div class="campos-habilidade">
                 <div class="field"><label>Execução</label><select class="hab-execucao">${opcoes(["Livre", "Reação", "Movimento", "Padrão", "Completa"], dados.execucao)}</select></div>
                 <div class="field"><label>Alcance</label><select class="hab-alcance">${opcoes(["Pessoal", "Toque", "A Distância"], dados.alcance)}</select></div>
-                <div class="field"><label>Gasto de energia</label><input class="hab-energia" inputmode="numeric" value="${escapeHtml(dados.energia || "")}"></div>
+                <div class="field"><label>Gasto de energia</label><input class="hab-energia" data-energia inputmode="numeric" value="${escapeHtml(dados.energia || "")}"></div>
                 <div class="field"><label>Alvos</label><select class="hab-alvos"><option value="">Um alvo</option><option${dados.alvos === FRCombate.VARIOS ? " selected" : ""}>${FRCombate.VARIOS}</option></select></div>
             </div>
             ${FRUI.efeitosHtml(dados, campo => `data-hab="${campo}"`)}
@@ -588,17 +600,18 @@ function criarHabilidadeCard(dados) {
         </div>`;
     const q = s => card.querySelector(s);
     const resumir = () => {
-        const e = q(".hab-energia").value.trim();
-        const partes = [q(".hab-execucao").value, q(".hab-alcance").value, e ? `${e} de energia` : "", FRMesa.resumoEfeitos(lerHabilidade(card))].filter(Boolean);
+        const h = lerHabilidade(card), e = FRUI.efeitosCusto(card, h, estadoRapido());
+        const partes = [q(".hab-execucao").value, q(".hab-alcance").value, e ? `${e} de energia` : "", FRMesa.resumoEfeitos(h)].filter(Boolean);
         const d = q(".hab-descricao").value.trim();
         q(".hab-resumo").innerText = partes.join(", ") + (d ? (partes.length ? ". " : "") + (d.length > 140 ? d.slice(0, 140) + "…" : d) : "");
-        q(".hab-usar").innerText = FR.num(e) > 0 ? `Usar (${FR.num(e)})` : "Usar";
+        q(".hab-usar").innerText = e > 0 ? `Usar (${e})` : "Usar";
     };
     q(".hab-seta").addEventListener("click", () => card.classList.toggle("fechado"));
     q(".hab-usar").addEventListener("click", () => usarHabilidade(lerHabilidade(card), false));
     q(".linha-topo .botao-remover").addEventListener("click", () => removerCard(card, "Habilidade"));
     card.addEventListener("input", () => { resumir(); agendarSalvamento(); });
     if (dados.ngc) adicionarNgc(q(".ngc-container"), dados.ngc); else adicionarBotaoNgc(q(".ngc-container"));
+    card.resumir = resumir;
     resumir();
     FRUI.efeitosMedia(card);
     $("habilidadesLista").appendChild(card);
@@ -612,7 +625,7 @@ function lerHabilidade(card) {
     const v = s => card.querySelector(s).value, h = { nome: v(".hab-nome"), descricao: v(".hab-descricao"), execucao: v(".hab-execucao"), alcance: v(".hab-alcance"), alvos: v(".hab-alvos"), energia: v(".hab-energia") };
     card.querySelectorAll("[data-hab]").forEach(x => { h[x.dataset.hab] = x.value; });
     h.ngc = card.querySelector(".ngc-secao") ? { descricao: v(".ngc-descricao"), energia: v(".ngc-energia"), dano: v(".ngc-dano"), cura: v(".ngc-cura") } : null;
-    return h;
+    return FRCombate.arrumarHabilidade(h);
 }
 function coletarHabilidades() { return [...document.querySelectorAll("#habilidadesLista .habilidade-card")].map(lerHabilidade); }
 

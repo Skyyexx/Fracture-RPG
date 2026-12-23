@@ -64,7 +64,7 @@ const ORDEM_PATENTES = ["lacaio", "comum", "normal", "elite", "chefe", "lendario
 
 const CONDICOES = [
     { id: "caido", nome: "No chão", atq: -2, def: -2, efeito: "−2 no ataque e na defesa. Levantar gasta o movimento." },
-    { id: "atordoado", nome: "Atordoado", atq: 0, def: -2, perdeAcao: true, efeito: "Perde a ação padrão e fica com −2 na defesa." },
+    { id: "atordoado", nome: "Atordoado", atq: 0, def: -2, perdeAcao: true, efeito: "Perde a ação padrão e fica com −2 na defesa. Ninguém perde dois turnos seguidos." },
     { id: "sangrando", nome: "Sangrando", atq: 0, def: 0, efeito: "No começo do turno perde 5% da vida máxima (mínimo 2)." },
     { id: "envenenado", nome: "Envenenado", atq: -2, def: 0, efeito: "−2 em ataques e testes." },
     { id: "cego", nome: "Cego", atq: -4, def: -2, efeito: "−4 no ataque e −2 na defesa." },
@@ -317,6 +317,8 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 { id: "habilidades", nome: "Habilidades", html: `
 <section><h3>Usar uma habilidade</h3>
 <ul><li><b>Dano:</b> d20 + o seu ataque sem contar a arma, contra a defesa do alvo. Acertou, rola o dano dela.</li>
+<li><b>Com perícia escolhida:</b> Luta, Pontaria e Magia rolam contra a defesa. As outras rolam contra 10 + a perícia com que o inimigo resiste. Uma possessão com Controle, por exemplo, ele resiste com Controle.</li>
+<li><b>Perícia em você ou em um aliado:</b> o teste é aberto, e o mestre diz o que acontece. Serve para disfarces e truques.</li>
 <li><b>Debuff:</b> entra no inimigo quando você acerta.</li>
 <li><b>Cura e buff:</b> em você ou em um aliado, funcionam sempre, sem precisar acertar.</li>
 <li>Uma habilidade pode misturar tudo. Em inimigo, ele leva o dano e o debuff, e a cura e o buff ficam com você se acertar.</li>
@@ -327,12 +329,20 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <p>Na aba <b>Poderes</b>, abra a habilidade e preencha. A mesa usa estes campos:</p>
 <ul><li><b>O que ela faz:</b> marque Dano, Cura, Buff ou Debuff, um ou mais.</li>
 <li><b>Dano e cura:</b> escreva os dados, como 2d8+3. A ficha mostra a média.</li>
-<li><b>Buff e debuff:</b> escolha o que muda (ataque, defesa, dano, perícias) e quanto, ou uma condição pronta. Buff também pode recuperar vida todo turno.</li>
+<li><b>Buff e debuff:</b> marque quantos quiser. Cada um muda ataque, defesa, dano ou perícias no valor que você escolher, ou é uma condição pronta.</li>
+<li><b>Vida extra:</b> buff que absorve o dano antes da vida de verdade. <b>Vida por turno</b> cura um pouco no começo de cada turno.</li>
+<li><b>Perícia do teste:</b> opcional, para quando a habilidade depende de algo que não é o seu ataque.</li>
 <li><b>Quanto tempo dura:</b> em rodadas, contadas nos turnos de quem está com o efeito. "A cena toda" dura até o combate acabar.</li>
 <li><b>Alvos:</b> um só ou vários de uma vez.</li>
 <li><b>Execução:</b> padrão, movimento, completa, livre ou reação.</li></ul></section>
 <section><h3>Quanto custa</h3>
-${tabela(["Força", "Energia", "Referência"], [["Leve", "10% da máxima", "dano da arma +35%, condição por 1 rodada, ou +2 por 2 rodadas"], ["Média", "20%", "+70%, dano normal em vários alvos, ou +3 por 3 rodadas"], ["Pesada", "35%", "+130%, vários alvos com condição, ou +5 por 3 rodadas"]])}</section>` },
+<p>A ficha calcula o gasto sozinha. Ela compara a habilidade com um <b>ataque comum</b> do seu level: quanto mais forte, mais energia. A referência é a energia de um personagem comum do mesmo level, então quem investe em Vontade e Mental usa mais vezes.</p>
+${tabela(["Força da habilidade", "Gasto"], [["Meio ataque comum", "uns 5%"], ["1 ataque comum", "8%"], ["1,5", "14%"], ["2", "28%"], ["3", "56%"]])}
+<ul><li><b>Livre e reação</b> gastam mais, porque você ainda ataca no mesmo turno.</li>
+<li><b>Vários alvos</b> multiplicam a força: por 3 no dano e por 2,5 no resto.</li>
+<li><b>Duração</b> conta até 5 rodadas, que é o tamanho de uma luta normal.</li>
+<li>Subiu de level? O gasto se ajusta, e os dados antigos ficam mais fracos perto do seu ataque. Aumente os dados junto.</li>
+<li>Habilidade só de descrição não tem conta: você combina o gasto com o mestre e escreve.</li></ul></section>` },
 { id: "pericias", nome: "Perícias", html: `
 <section><h3>Treino</h3><p>São 5 pontos no level 1 e +1 a cada 2 levels. Cada ponto sobe um degrau: Treinado (+2), Especializado (+4), Mestre (+6).</p></section>
 <section><h3>Contra alguém</h3><p>Se você testa uma perícia contra um inimigo na mesa, o número a bater é <b>10 + a perícia que ele usa para resistir</b>. As que não estão na lista resistem com a mesma perícia.</p>

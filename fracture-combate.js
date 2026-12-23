@@ -19,14 +19,15 @@ function item(c, id) { return c.itens.find(i => i.id === id) || null; }
 
 // Efeitos com número, que cada um monta na habilidade. No combate viram { id: "+defesa", v: 3, rod: 2 }.
 const EFEITOS = [
-    { id: "ataque", nome: "Ataque", campo: "atq" }, { id: "defesa", nome: "Defesa", campo: "def" }, { id: "dano", nome: "Dano", campo: "danoMais" },
-    { id: "testes", nome: "Perícias", campo: "testes" }, { id: "regen", nome: "Vida por turno", campo: "regen", soBuff: true }
+    { id: "ataque", nome: "Ataque", campo: "atq", max: 10 }, { id: "defesa", nome: "Defesa", campo: "def", max: 10 }, { id: "dano", nome: "Dano", campo: "danoMais", max: 50 },
+    { id: "testes", nome: "Perícias", campo: "testes", max: 10 }, { id: "vida", nome: "Vida extra", campo: "vidaExtra", max: 200, soBuff: true }, { id: "regen", nome: "Vida por turno", campo: "regen", max: 50, soBuff: true }
 ];
+const VIDA_EXTRA = "+vida"; // some antes da vida de verdade
 // Nome e números de uma condição ou de um efeito. Nulo se não existe.
 function info(x) {
     const id = String((x && x.id) || ""), e = EFEITOS.find(k => k.id === id.slice(1)), sinal = id[0];
     if (!e || (sinal !== "+" && sinal !== "-")) return FR.CONDICOES.find(k => k.id === id) || null;
-    const v = FR.clamp(num(x.v, 1), 1, e.id === "regen" ? 50 : 10) * (sinal === "+" ? 1 : -1);
+    const v = FR.clamp(num(x.v, 1), 1, e.max) * (sinal === "+" ? 1 : -1);
     return { id, nome: `${e.nome} ${FR.sinal(v)}`, bom: v > 0, [e.campo]: v, efeito: `${FR.sinal(v)} em ${e.nome.toLowerCase()}.` };
 }
 function condicoes(it) { return it.conds.map(info).filter(Boolean); }
@@ -37,10 +38,25 @@ function somaTestes(it) { return somaCond(it, "testes") + condicoes(it).filter(x
 
 /* ---------- habilidades ---------- */
 
-// Deixa a habilidade no formato atual: dano, cura, buff e debuff separados. Aceita as de versões anteriores.
+const VARIOS = "Vários alvos";
+
+// Lista de buffs ou debuffs: [{ id, valor }]. O formulário manda em texto JSON. Cada efeito aparece uma vez só.
+function listaEfeitos(v, bom) {
+    if (typeof v === "string") { try { v = JSON.parse(v || "[]"); } catch (err) { v = []; } }
+    const vistos = new Set();
+    return (Array.isArray(v) ? v : []).filter(x => {
+        const id = x && x.id, vale = EFEITOS.some(e => e.id === id && (bom || !e.soBuff)) || FR.CONDICOES.some(k => k.id === id && !!k.bom === bom);
+        return vale && !vistos.has(id) && vistos.add(id);
+    }).map(x => ({ id: x.id, valor: x.valor === undefined || x.valor === null ? "" : String(x.valor) }));
+}
+
+// Deixa a habilidade no formato atual: dano, cura, buffs e debuffs separados. Aceita as de versões anteriores.
 function arrumarHabilidade(h) {
     const t = v => v === undefined || v === null ? "" : String(v);
-    const n = { nome: t(h.nome), descricao: t(h.descricao), execucao: t(h.execucao), alcance: t(h.alcance), alvos: t(h.alvos), duracao: t(h.duracao), duracaoValor: t(h.duracaoValor), energia: t(h.energia), dano: t(h.dano), cura: t(h.cura), buff: t(h.buff), buffValor: t(h.buffValor), debuff: t(h.debuff), debuffValor: t(h.debuffValor), ngc: null };
+    const n = { nome: t(h.nome), descricao: t(h.descricao), execucao: t(h.execucao), alcance: t(h.alcance), alvos: t(h.alvos), pericia: FR.PERICIAS.some(p => p.chave === h.pericia) ? h.pericia : "", duracao: t(h.duracao), duracaoValor: t(h.duracaoValor), energia: t(h.energia), dano: t(h.dano), cura: t(h.cura), buffs: listaEfeitos(h.buffs, true), debuffs: listaEfeitos(h.debuffs, false), ngc: null };
+    // formato anterior: um buff e um debuff só
+    if (h.buffs === undefined && h.buff) n.buffs = listaEfeitos([{ id: h.buff, valor: h.buffValor }], true);
+    if (h.debuffs === undefined && h.debuff) n.debuffs = listaEfeitos([{ id: h.debuff, valor: h.debuffValor }], false);
     const g = h.ngc && typeof h.ngc === "object" ? h.ngc : null;
     if (g) n.ngc = { descricao: t(g.descricao), energia: t(g.energia), dano: t(g.dano), cura: t(g.cura) };
     if (h.cura === undefined) {
@@ -48,21 +64,63 @@ function arrumarHabilidade(h) {
         const ehCura = h.efeito === "cura" || (!h.efeito && /\b(cura|curar|recupera|regenera|restaura)/i.test(`${n.nome} ${n.descricao}`));
         if (ehCura) { n.cura = n.dano; n.dano = ""; if (n.ngc) { n.ngc.cura = n.ngc.dano; n.ngc.dano = ""; } }
         const c = FR.CONDICOES.find(k => k.id === h.cond);
-        if (c) n[c.bom ? "buff" : "debuff"] = c.id;
+        if (c) n[c.bom ? "buffs" : "debuffs"] = [{ id: c.id, valor: "" }];
     }
     return n;
 }
 // O que a habilidade (ou a versão aprimorada dela) faz de verdade no combate
 function efeitosDe(h, apr) {
     const v = apr && h.ngc ? h.ngc : h, rod = rodadasDe(h), numero = campo => FR.lerDados(v[campo]) ? v[campo] : FR.lerDados(h[campo]) ? h[campo] : "";
-    const cond = (id, valor, sinal) => { if (!id) return null; const x = EFEITOS.some(e => e.id === id) ? { id: sinal + id, v: FR.clamp(num(valor, 2), 1, id === "regen" ? 50 : 10), rod } : { id, rod }; return info(x) ? x : null; };
-    return { dano: numero("dano"), cura: numero("cura"), buff: cond(h.buff, h.buffValor, "+"), debuff: cond(h.debuff, h.debuffValor, "-") };
+    const conds = (lista, sinal) => (lista || []).map(({ id, valor }) => { const e = EFEITOS.find(x => x.id === id); return e ? { id: sinal + id, v: FR.clamp(num(valor, 2), 1, e.max), rod } : { id, rod }; }).filter(info);
+    return { dano: numero("dano"), cura: numero("cura"), buffs: conds(h.buffs, "+"), debuffs: conds(h.debuffs, "-") };
 }
-function tipoHabilidade(h, apr) { const e = efeitosDe(h, apr); return e.dano ? "dano" : e.cura ? "cura" : e.debuff && !e.buff ? "debuff" : "efeito"; }
+function tipoHabilidade(h, apr) { const e = efeitosDe(h, apr); return e.dano ? "dano" : e.cura ? "cura" : e.debuffs.length && !e.buffs.length ? "debuff" : "efeito"; }
+
+// Perícia opcional do teste. As de ataque rolam contra a defesa; as outras, contra a perícia com que o alvo resiste.
+const PERICIAS_ATAQUE = ["luta", "pontaria", "magia"];
+function periciaDe(h) { return FR.PERICIAS.find(p => p.chave === h.pericia) || null; }
+function resisteCom(chave) { return FR.PERICIAS.find(p => p.chave === (FR.RESISTE[chave] || chave)); }
+
+/* ---------- gasto de energia ----------
+   Tudo vira uma medida só: quantos ataques comuns daquele level a habilidade vale. Quem usa a ação deixa de dar um ataque, então isso é descontado.
+   Os pesos foram acertados com simulações de 4 contra 4 e contra chefe, entre os levels 2 e 25. */
+const DESCONTO = { "": 1, "Padrão": 1, "Completa": 1.15, "Movimento": 0.1, "Livre": 0, "Reação": 0 };
+const PESO = { ataque: 0.07, defesa: 0.08, testes: 0.03, cura: 1.4, vidaExtra: 1.4, regen: 1.1, atordoado: 3, acerto: 0.65, danoEmVarios: 3, ajudaEmVarios: 2.5 };
+const ENERGIA_POR_FORCA = 0.28, RODADAS_DE_UMA_LUTA = 5;
+function danoComum(nivel) { return 6.5 + 0.86 * nivel; }
+function energiaComum(nivel) { return 32.5 + 2.5 * nivel; }
+function vidaComum(nivel) { return 29 + 3.55 * nivel; }
+
+function forcaDoEfeito(x, nivel) {
+    const k = info(x), dano = danoComum(nivel), lado = k.bom ? 1 : -1, r = x.rod === 0 ? RODADAS_DE_UMA_LUTA : Math.min(x.rod, RODADAS_DE_UMA_LUTA);
+    if (k.id === "atordoado") return PESO.atordoado;
+    if (k.id === "sangrando") return vidaComum(nivel) * 0.05 / dano / PESO.acerto * r;
+    if (k.vidaExtra) return k.vidaExtra / dano * PESO.vidaExtra;
+    // baixar a defesa de alguém ajuda o grupo inteiro, por isso vale o dobro
+    const porRodada = (k.atq || 0) * PESO.ataque + (k.def || 0) * PESO.defesa * (k.bom ? 1 : 2) + (k.testes || 0) * PESO.testes + (k.danoMais || 0) / dano + ((k.dano || 1) - 1) + (k.regen || 0) / dano * PESO.regen;
+    return Math.max(0.05, porRodada * lado * r);
+}
+function forcaDe(h, nivel, apr) {
+    const e = efeitosDe(h, apr), dano = danoComum(nivel), varios = h.alvos === VARIOS, soma = l => l.reduce((s, x) => s + forcaDoEfeito(x, nivel), 0);
+    return Math.max(0, FR.mediaDados(e.dano)) / dano * (varios ? PESO.danoEmVarios : 1) + (Math.max(0, FR.mediaDados(e.cura)) / dano * PESO.cura + soma(e.buffs) + soma(e.debuffs) * PESO.acerto) * (varios ? PESO.ajudaEmVarios : 1);
+}
+// Só descrição não tem como calcular: vale o número escrito.
+function temEfeito(h, apr) { const e = efeitosDe(h, apr); return !!(e.dano || e.cura || e.buffs.length || e.debuffs.length); }
+function energiaAutomatica(h, nivel, apr) {
+    if (!temEfeito(h, apr)) return null;
+    const forca = forcaDe(h, nivel, apr), desconto = DESCONTO[h.execucao || ""] === undefined ? 1 : DESCONTO[h.execucao || ""];
+    // a primeira conta é o piso: habilidade mais fraca que um ataque comum ainda gasta um pouco
+    return Math.max(1, Math.round(energiaComum(nivel) * Math.max(0.03 + 0.05 * forca, ENERGIA_POR_FORCA * (forca - desconto))));
+}
+function custoDe(h, nivel, apr) {
+    const v = apr && h.ngc ? h.ngc : h, escrito = Math.max(0, num(v.energia, 0)), auto = energiaAutomatica(h, nivel, apr);
+    if (auto === null) return escrito;
+    // versão aprimorada sem números próprios: o que muda está na descrição, então o gasto escrito pode ser maior
+    return v !== h && !FR.lerDados(v.dano) && !FR.lerDados(v.cura) ? Math.max(escrito, auto) : auto;
+}
 function rodadasDe(h) { return h.duracao === "Cena" ? 0 : h.duracao === "X rodadas" ? FR.clamp(num(h.duracaoValor, 1), 1, 99) : 1; }
 function habilidadesValidas(est) { return est.habilidades.map((h, i) => ({ h, i })).filter(x => String(x.h.nome || "").trim()); }
 
-const VARIOS = "Vários alvos";
 const DESVIAR = -5; // desviar evita tudo, então é mais difícil que bloquear
 const ESPERA_TURNO = 2600, ESPERA_NPC = 6000, ESPERA_JOGADOR = 12000;
 
@@ -82,7 +140,7 @@ function sortearMao(f, rng) {
 
 /* ---------- começo do combate ---------- */
 
-function criarItem(id) { return { id, ini: null, conds: [], mao: null, acoes: 1, mov: 1, livre: 1, reacao: true }; }
+function criarItem(id) { return { id, ini: null, conds: [], mao: null, acoes: 1, mov: 1, livre: 1, reacao: true, firme: false }; }
 
 function chamarIniciativa(c, m, ids, rng) {
     Object.assign(c, novo(), { fase: "iniciativa", cid: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), serie: c.serie, eventos: [] });
@@ -174,7 +232,10 @@ function vivo(m, it) { const f = m.achar(it.id); return !!f && f.vida > 0; }
 function comecarTurno(c, m) {
     const it = item(c, c.atual), f = it && m.achar(it.id);
     if (!f) return;
-    it.acoes = condicoes(it).some(x => x.perdeAcao) ? 0 : FR.combate(f.estado).acoes;
+    // ninguém perde dois turnos seguidos por atordoamento
+    if (it.firme) it.conds = it.conds.filter(x => !info(x).perdeAcao);
+    it.firme = condicoes(it).some(x => x.perdeAcao);
+    it.acoes = it.firme ? 0 : FR.combate(f.estado).acoes;
     it.mov = 1;
     it.livre = 1;
     it.reacao = true;
@@ -246,12 +307,12 @@ function custoDoTurno(c, it, execucao) {
 }
 
 // Aplica um golpe (dano) nos alvos que o total alcança. Serve para ataque, habilidade, ímpeto e contra-ataque.
-function resolverGolpe(c, m, ev, ids) {
-    const it = item(c, ev.de);
+function resolverGolpe(c, m, ev, ids, pegar) {
+    const quem = pegar || (id => item(c, id)), it = quem(ev.de);
     ids.forEach(id => {
-        const f = m.achar(id), ia = item(c, id);
+        const f = m.achar(id), ia = quem(id);
         if (!f || !ia) return;
-        const def = defesaDe(c, f), ok = ev.critico || (!ev.desastre && ev.total >= def);
+        const def = ev.testa && PERICIAS_ATAQUE.indexOf(ev.testa) < 0 ? 10 + FR.bonusPericia(f.estado, resisteCom(ev.testa).chave) + somaTestes(ia) : defesaDe(c, f), ok = ev.critico || (!ev.desastre && ev.total >= def);
         const reg = { id, ok, margem: ev.total - def };
         if (ok && ev.golpe) {
             if (!ev.golpe.rolado) {
@@ -260,10 +321,17 @@ function resolverGolpe(c, m, ev, ids) {
             }
             reg.dano = Math.max(1, Math.ceil((ev.golpe.rolado + somaCond(it, "danoMais")) * fatorDano(it) * (ev.critico ? 1.5 : 1)));
             reg.antes = f.vida;
-            m.mudar(id, { vida: Math.max(0, f.vida - reg.dano) });
-            reg.caiu = f.vida - reg.dano <= 0;
+            reg.escudo = gastarVidaExtra(ia, reg);
+            const vida = Math.max(0, f.vida - (reg.dano - reg.escudo));
+            m.mudar(id, { vida });
+            reg.caiu = vida <= 0;
         }
-        if (ok && ev.cond && !reg.caiu) { porCondicao(c, ia, ev.cond); reg.condId = ev.cond.id; reg.cond = info(ev.cond).nome; }
+        if (ok && ev.conds && !reg.caiu) {
+            const pegam = ev.conds.filter(x => !(ia.firme && info(x).perdeAcao));
+            pegam.forEach(x => porCondicao(c, ia, x));
+            reg.condIds = pegam.map(x => x.id);
+            reg.cond = pegam.map(x => info(x).nome).concat(pegam.length < ev.conds.length ? ["resistiu a Atordoado"] : []).join(", ");
+        }
         ev.alvos = ev.alvos.filter(x => x.id !== id).concat([reg]);
     });
     ev.sucesso = ev.alvos.some(a => a.ok);
@@ -271,7 +339,22 @@ function resolverGolpe(c, m, ev, ids) {
     if (ev.sucesso && ev.ganho) { ev.alvos.push(ajudar(c, m, ev, ev.de, ev.ganho, item(c, ev.de))); ev.ganho = null; }
 }
 
-// Cura e buff, que não precisam acertar
+// A vida extra absorve o golpe primeiro. Devolve quanto absorveu.
+function gastarVidaExtra(ia, reg) {
+    const x = ia.conds.find(k => k.id === VIDA_EXTRA);
+    if (!x) return 0;
+    const usa = Math.min(x.v, reg.dano);
+    x.v -= usa;
+    reg.escudoRod = x.rod;
+    if (x.v <= 0) ia.conds = ia.conds.filter(k => k !== x);
+    return usa;
+}
+function devolverVidaExtra(ia, reg, v) {
+    const x = ia.conds.find(k => k.id === VIDA_EXTRA);
+    if (x) x.v += v; else ia.conds.push({ id: VIDA_EXTRA, v, rod: reg.escudoRod });
+}
+
+// Cura e buffs, que não precisam acertar
 function ajudar(c, m, ev, id, e, ia) {
     const a = m.achar(id), reg = { id, ok: true };
     if (e.cura) {
@@ -279,17 +362,22 @@ function ajudar(c, m, ev, id, e, ia) {
         reg.cura = Math.max(0, Math.min(a.vidaMax, a.vida + ev.curou) - a.vida);
         if (reg.cura) m.mudar(id, { vida: a.vida + reg.cura });
     }
-    if (e.buff) { porCondicao(c, ia, e.buff); reg.cond = info(e.buff).nome; }
+    if (e.buffs.length) { e.buffs.forEach(x => porCondicao(c, ia, x)); reg.cond = e.buffs.map(x => info(x).nome).join(", "); }
     return reg;
 }
 
 function contar(c, m, ev) {
     const nome = id => (m.achar(id) || { nome: "?" }).nome;
     const lista = ev.alvos.map(a => {
-        const extra = [a.dano ? `${a.dano} de dano` : "", a.cura !== undefined ? `+${a.cura} de vida` : "", a.cond || "", a.caiu ? "caiu" : ""].filter(Boolean).join(", ");
+        const extra = [a.dano ? `${a.dano} de dano${a.escudo ? ` (${a.escudo} na vida extra)` : ""}` : "", a.cura !== undefined ? `+${a.cura} de vida` : "", a.cond || "", a.caiu ? "caiu" : ""].filter(Boolean).join(", ");
+        const contraPericia = ev.testa && PERICIAS_ATAQUE.indexOf(ev.testa) < 0 && ev.sucesso !== null;
+        if (contraPericia && !a.ok) return `${nome(a.id)} resistiu`;
+        if (contraPericia && !extra) return `${nome(a.id)} não resistiu`;
+        if (a.ok && !extra && a.id === ev.de) return "";
         return `${nome(a.id)}${a.ok ? (extra ? `: ${extra}` : "") : ": errou"}`;
-    }).join("; ");
-    ev.texto = `${nome(ev.de)} usou ${ev.titulo}${lista ? `. ${lista}` : ""}.`;
+    }).filter(Boolean).join("; ");
+    const testou = ev.testa ? ` com ${FR.PERICIAS.find(p => p.chave === ev.testa).nome}${ev.sucesso === null ? ` e tirou ${ev.total}` : ""}` : "";
+    ev.texto = `${nome(ev.de)} usou ${ev.titulo}${testou}${lista ? `. ${lista}` : ""}.`;
 }
 
 // p: { tipo: "ataque" | "habilidade" | "pericia", alvos: [ids], hab: índice, aprimorada, pericia: chave, modo, mod }
@@ -308,6 +396,8 @@ function agir(c, m, de, p, rng) {
     const caidos = ids => ids.some(id => m.achar(id).vida <= 0);
     const base = { de, alvos: [], modo, critico: false, desastre: false, sucesso: null };
     const rolar = bonus => { const r = FR.rolarTeste(bonus, modo, null, rng); return { d20: r.d20, dados: r.dados, bonus: r.bonus, total: r.total, critico: r.critico, desastre: r.desastre }; };
+
+    const testar = per => (!per ? cb.dt - 10 + somaCond(it, "atq") : FR.bonusPericia(f.estado, per.chave) + (PERICIAS_ATAQUE.indexOf(per.chave) >= 0 ? somaCond(it, "atq") : somaTestes(it))) + mod;
 
     if (p.tipo === "ataque") {
         if (livre) return { erro: "Para atacar, o mestre precisa chamar a iniciativa." };
@@ -343,11 +433,13 @@ function agir(c, m, de, p, rng) {
         if (!h || (!livre && maoDe(c, f).indexOf(k) < 0)) return { erro: "Essa habilidade não está na sua mão." };
         if (h.alvos !== VARIOS) alvos.length = 1;
         const apr = !!(p.aprimorada && h.ngc), v = apr ? h.ngc : h, nome = h.nome + (apr ? " (aprimorada)" : ""), e = efeitosDe(h, apr);
-        const custo = Math.max(0, num(v.energia, 0)), bate = !!(e.dano || e.debuff), ajuda = !!(e.cura || e.buff) || !bate;
+        const per = periciaDe(h), fere = !!(e.dano || e.debuffs.length), ajuda = !!(e.cura || e.buffs.length) || !fere;
+        // habilidade só de descrição, mas com perícia, também testa contra o inimigo
+        const custo = custoDe(h, FR.nivel(f.estado), apr), bate = fere || (!!per && !e.cura && !e.buffs.length);
         // cada alvo recebe a parte que faz sentido: inimigo leva dano e debuff, aliado recebe cura e buff
         const levam = alvos.filter(id => bate && (m.achar(id).inimigo !== f.inimigo || !ajuda)), ganham = alvos.filter(id => levam.indexOf(id) < 0);
         if (custo > f.energia) return { erro: `Falta energia: custa ${custo} e você tem ${f.energia}.` };
-        if (livre && levam.length) return { erro: "Para usar isso em alguém, o mestre precisa chamar a iniciativa." };
+        if (livre && fere && levam.length) return { erro: "Para usar isso em alguém, o mestre precisa chamar a iniciativa." };
         if (levam.indexOf(de) >= 0) return { erro: "Escolha outra pessoa como alvo." };
         if (caidos(levam)) return { erro: "Um dos alvos já caiu." };
         const falta = gastar(h.execucao || "Padrão");
@@ -355,15 +447,19 @@ function agir(c, m, de, p, rng) {
         if (custo) m.mudar(de, { energia: f.energia - custo });
         const ev = Object.assign(base, { tipo: "habilidade", titulo: nome, custo, sucesso: true, descricao: String(v.descricao || h.descricao || "").slice(0, 240) });
         if (levam.length) {
-            // habilidade não conta o acerto da arma: usa a mesma conta da DT das habilidades
-            Object.assign(ev, rolar(cb.dt - 10 + somaCond(it, "atq") + mod));
+            // habilidade não conta o acerto da arma: usa a mesma conta da DT das habilidades, ou a perícia escolhida
+            Object.assign(ev, rolar(testar(per)));
+            if (per) ev.testa = per.chave;
             if (e.dano) ev.golpe = { dados: e.dano };
-            if (e.debuff) ev.cond = e.debuff;
-            if (!ganham.length && (e.cura || e.buff)) ev.ganho = { cura: e.cura, buff: e.buff };
-            resolverGolpe(c, m, ev, levam);
+            if (e.debuffs.length) ev.conds = e.debuffs;
+            if (!ganham.length && (e.cura || e.buffs.length)) ev.ganho = { cura: e.cura, buffs: e.buffs };
+            resolverGolpe(c, m, ev, levam, pegar);
+        } else if (per) {
+            // em si ou em aliado o teste é aberto: o que a habilidade faz vale, e o mestre lê o resultado
+            Object.assign(ev, rolar(testar(per)), { testa: per.chave, sucesso: null });
         }
         ganham.forEach(id => ev.alvos.push(ajudar(c, m, ev, id, e, pegar(id))));
-        if (!levam.length && ev.curou) { ev.total = ev.curou; ev.cura = ev.curou; }
+        if (!levam.length && !per && ev.curou) { ev.total = ev.curou; ev.cura = ev.curou; }
         contar(c, m, ev);
         return { evento: registrar(c, ev) };
     }
@@ -433,11 +529,13 @@ function responder(c, m, id, tipo, evId, rng) {
         const n = { de: id, tipo: "bloqueio", titulo: foge ? "Desvio" : "Bloqueio", d20: r.d20, dados: r.dados, bonus: r.bonus, total: r.total, critico: r.critico, desastre: r.desastre, sucesso: r.sucesso, alvos: [{ id, ok: r.sucesso }] };
         if (r.sucesso) {
             // refaz a conta do golpe com metade do dano (ou nenhum), sem perder o que mudou na vida depois dele
-            const metade = foge ? 0 : Math.ceil(a.dano / 2), depois = Math.max(0, a.antes - a.dano), certo = Math.max(0, a.antes - metade);
+            const escudo = a.escudo || 0, leva = foge ? 0 : Math.ceil(a.dano / 2), noEscudo = Math.min(escudo, leva);
+            const depois = Math.max(0, a.antes - (a.dano - escudo)), certo = Math.max(0, a.antes - (leva - noEscudo));
+            if (escudo > noEscudo) devolverVidaExtra(it, a, escudo - noEscudo);
             n.alvos[0].cura = certo - depois;
             m.mudar(id, { vida: Math.min(f.vidaMax, f.vida + certo - depois) });
         }
-        if (r.sucesso && foge && a.condId) it.conds = it.conds.filter(x => x.id !== a.condId);
+        if (r.sucesso && foge && a.condIds) it.conds = it.conds.filter(x => a.condIds.indexOf(x.id) < 0);
         n.texto = r.sucesso ? (foge ? `${f.nome} desviou e não levou nada.` : `${f.nome} bloqueou e levou só metade do dano.`) : `${f.nome} tentou ${tipo} e não conseguiu.`;
         return { evento: registrar(c, n) };
     }
@@ -480,7 +578,7 @@ function normalizar(d, ids) {
     if (!d || typeof d !== "object" || !Array.isArray(d.itens)) return c;
     c.serie = Math.max(0, num(d.serie, 0)); // nunca volta: o número das jogadas não pode repetir
     c.itens = d.itens.filter(i => i && ids.has(i.id)).map(i => ({
-        id: i.id, ini: i.ini === null ? null : num(i.ini, 0), acoes: num(i.acoes, 1), mov: num(i.mov, 1), livre: num(i.livre, 1), reacao: i.reacao !== false,
+        id: i.id, ini: i.ini === null ? null : num(i.ini, 0), acoes: num(i.acoes, 1), mov: num(i.mov, 1), livre: num(i.livre, 1), reacao: i.reacao !== false, firme: !!i.firme,
         conds: (Array.isArray(i.conds) ? i.conds : []).filter(info).map(x => Object.assign({ id: x.id, rod: FR.clamp(num(x.rod, 1), 0, 99) }, x.v === undefined ? {} : { v: num(x.v, 1) })),
         mao: i.mao && Array.isArray(i.mao.sorteadas) ? { sorteadas: i.mao.sorteadas.map(String), escolhida: String(i.mao.escolhida || ""), pronto: !!i.mao.pronto, faltam: num(i.mao.faltam, 0) } : null
     }));
@@ -495,7 +593,7 @@ function normalizar(d, ids) {
 }
 
 raiz.FRCombate = {
-    MAO_TOTAL, VARIOS, EFEITOS, info, arrumarHabilidade, efeitosDe, passagem, dispensar, novo, item, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
+    MAO_TOTAL, VARIOS, EFEITOS, info, arrumarHabilidade, efeitosDe, listaEfeitos, custoDe, energiaAutomatica, forcaDe, temEfeito, periciaDe, resisteCom, PERICIAS_ATAQUE, passagem, dispensar, novo, item, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
     chamarIniciativa, girarIniciativa, avancarFase, escolherCarta, entrar, sair, encerrar, passar, ordenar, agir, respostas, responder, vista, normalizar
 };
 if (typeof module !== "undefined" && module.exports) module.exports = raiz.FRCombate;

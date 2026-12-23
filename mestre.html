@@ -322,12 +322,14 @@ function rolarDanoFicha(f, critico) {
     registrar(f, { titulo: "Dano", total: d.total, detalhe: d.detalhe, critico: !!critico });
 }
 function usarHabilidade(f, h, aprimorada) {
-    const v = aprimorada ? h.ngc : h, e = FRCombate.efeitosDe(h, aprimorada), custo = Math.max(0, num(v.energia, 0)), r = resumo(f), nome = (h.nome || "Habilidade") + (aprimorada ? " (aprimorada)" : "");
+    const e = FRCombate.efeitosDe(h, aprimorada), custo = FRCombate.custoDe(h, FR.nivel(f.estado), aprimorada), r = resumo(f), nome = (h.nome || "Habilidade") + (aprimorada ? " (aprimorada)" : "");
     if (custo > r.energiaAtual) { msg(`Falta energia: custa ${custo} e ${r.nome} tem ${r.energiaAtual}.`); return; }
     if (custo) { setRecurso(f, "energia", r.energiaAtual - custo); sincronizarRecursos(f); agendarSalvar(); refrescarRecursos(f.id); }
+    const per = FRCombate.periciaDe(h);
+    if (per) registrar(f, testar(f, `${nome}, ${per.nome}`, FR.bonusPericia(f.estado, per.chave)).item);
     const rola = [["dano", e.dano], ["cura", e.cura]].filter(x => x[1]);
     rola.forEach(([tipo, dados]) => { const d = FR.rolarExpressao(dados); registrar(f, { titulo: rola.length > 1 ? `${nome}, ${tipo}` : nome, total: d.total, detalhe: d.detalhe }); });
-    if (!rola.length) msg(`${r.nome} usou ${nome}${custo ? ` (−${custo} de energia)` : ""}.`);
+    if (!rola.length && !per) msg(`${r.nome} usou ${nome}${custo ? ` (−${custo} de energia)` : ""}.`);
 }
 
 function renderFeed() {
@@ -469,17 +471,17 @@ function habilidadesHtml(est) {
     return est.habilidades.map((h, i) => {
         const at = `data-list="habilidades" data-i="${i}"`;
         const sel = (p, lista) => `<select ${at} data-p="${p}"><option value="">Selecione</option>${lista.map(o => `<option value="${esc(o)}"${h[p] === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
-        const inp = (rot, p, v, ph) => `<div class="field"><label>${rot}</label><input ${at} data-p="${p}" value="${esc(v)}" placeholder="${ph || ""}"></div>`;
+        const inp = (rot, p, v, ph, mais) => `<div class="field"><label>${rot}</label><input ${at} data-p="${p}" ${mais || ""} value="${esc(v)}" placeholder="${ph || ""}"></div>`;
         const alvos = `<div class="field"><label>Alvos</label><select ${at} data-p="alvos"><option value="">Um alvo</option><option${h.alvos === FRCombate.VARIOS ? " selected" : ""}>${FRCombate.VARIOS}</option></select></div>`;
         const ngc = h.ngc
             ? `<div class="ngc-secao"><div class="ngc-titulo"><span>Versão aprimorada</span><button type="button" class="botao-remover" data-action="rm-ngc" data-i="${i}" aria-label="Remover versão aprimorada">×</button></div>
                 <textarea ${at} data-p="ngc.descricao" rows="2" placeholder="O que muda nesta versão">${esc(h.ngc.descricao)}</textarea>
-                <div class="row" style="align-items: flex-end;">${inp("Gasto de energia", "ngc.energia", h.ngc.energia)}${inp("Dano", "ngc.dano", h.ngc.dano, "igual à normal")}${inp("Cura", "ngc.cura", h.ngc.cura, "igual à normal")}<button type="button" class="botao-ngc" data-action="usar-hab" data-ngc="1" data-i="${i}">Usar aprimorada</button></div></div>`
+                <div class="row" style="align-items: flex-end;">${inp("Gasto de energia", "ngc.energia", h.ngc.energia, "", "data-energia-ngc")}${inp("Dano", "ngc.dano", h.ngc.dano, "igual à normal")}${inp("Cura", "ngc.cura", h.ngc.cura, "igual à normal")}<button type="button" class="botao-ngc" data-action="usar-hab" data-ngc="1" data-i="${i}">Usar aprimorada</button></div></div>`
             : `<button type="button" class="botao-ngc" data-action="add-ngc" data-i="${i}">+ Versão aprimorada</button>`;
         return `<div class="card-dinamico habilidade-card">
-            <div class="linha-topo"><input ${at} data-p="nome" placeholder="Nome da habilidade" value="${esc(h.nome)}"><button type="button" class="hab-usar" data-action="usar-hab" data-i="${i}">Usar${num(h.energia, 0) > 0 ? ` (${num(h.energia, 0)})` : ""}</button><button type="button" class="botao-remover" data-action="rm-item" ${at} aria-label="Remover habilidade">×</button></div>
+            <div class="linha-topo"><input ${at} data-p="nome" placeholder="Nome da habilidade" value="${esc(h.nome)}"><button type="button" class="hab-usar" data-action="usar-hab" data-i="${i}">Usar</button><button type="button" class="botao-remover" data-action="rm-item" ${at} aria-label="Remover habilidade">×</button></div>
             <textarea ${at} data-p="descricao" rows="2" placeholder="Descrição">${esc(h.descricao)}</textarea>
-            <div class="campos-habilidade"><div class="field"><label>Execução</label>${sel("execucao", execucaoOpts)}</div><div class="field"><label>Alcance</label>${sel("alcance", alcanceOpts)}</div>${inp("Gasto de energia", "energia", h.energia)}${alvos}</div>
+            <div class="campos-habilidade"><div class="field"><label>Execução</label>${sel("execucao", execucaoOpts)}</div><div class="field"><label>Alcance</label>${sel("alcance", alcanceOpts)}</div>${inp("Gasto de energia", "energia", h.energia, "", "data-energia")}${alvos}</div>
             ${FRUI.efeitosHtml(h, campo => `${at} data-p="${campo}"`)}
             <div>${ngc}</div></div>`;
     }).join("");
@@ -524,12 +526,26 @@ function atualizarNumeros(f, comAtributos) {
     $("sf-recursos").innerHTML = recursosInner(f);
     $("sf-pontos").innerHTML = pontosHtml(FR.pontosRestantes(f.estado));
     $("sf-pericias-box").innerHTML = periciasBoxHtml(f.estado);
+    custosDaFicha();
     if (comAtributos) $("sf-attrs").innerHTML = atributosHtml(f.estado);
 }
 
 function atualizarLista(lista) {
     const f = fichaAberta();
     if (f) $("sf-lista-" + lista).innerHTML = renderersLista[lista](f.estado);
+    if (lista === "habilidades") custosDaFicha();
+}
+
+// Gasto de energia das habilidades da ficha aberta
+function custosDaFicha() {
+    const f = fichaAberta();
+    if (!f) return;
+    document.querySelectorAll("#sf-lista-habilidades .habilidade-card").forEach((c, i) => {
+        const h = f.estado.habilidades[i], custo = FRUI.efeitosCusto(c, h, f.estado);
+        if (FRCombate.temEfeito(h, false)) h.energia = String(custo);
+        c.querySelector(".hab-usar").innerText = custo > 0 ? `Usar (${custo})` : "Usar";
+        FRUI.efeitosMedia(c);
+    });
 }
 
 function setPropLista(est, lista, i, prop, valor) {
@@ -539,7 +555,7 @@ function setPropLista(est, lista, i, prop, valor) {
         if (!item.ngc) item.ngc = { descricao: "", energia: "" };
         item.ngc[prop.slice(4)] = valor;
     } else {
-        item[prop] = valor;
+        item[prop] = prop === "buffs" || prop === "debuffs" ? FRCombate.listaEfeitos(valor, prop === "buffs") : valor;
     }
 }
 
@@ -558,6 +574,7 @@ function abrirFicha(id) {
     document.getElementById("fichaNota").hidden = !f.nuvemId;
     document.getElementById("fichaTitulo").innerText = resumo(f).nome;
     document.getElementById("fichaCorpo").innerHTML = fichaHtml(f);
+    custosDaFicha();
     document.getElementById("fichaCorpo").scrollTop = 0;
     document.getElementById("fichaModal").hidden = false;
     document.body.style.overflow = "hidden";
@@ -916,6 +933,7 @@ function mesaReceber(snap) {
             const corpo = document.getElementById("fichaCorpo");
             const topo = corpo.scrollTop;
             corpo.innerHTML = fichaHtml(r.ficha);
+            custosDaFicha();
             corpo.scrollTop = topo;
             document.getElementById("fichaTitulo").innerText = resumo(r.ficha).nome;
         }
@@ -1474,7 +1492,7 @@ function modeloDetalheHtml() {
         ${atalhos ? `<div class="botoes">${atalhos}</div>` : ""}
         <div class="combate-grid">${s("Vida", cb.vidaMax)}${s("Energia", cb.energiaMax)}${s("Defesa", cb.defesa)}${s("Ataque", FR.sinal(cb.ataque))}${s("Dano", cb.danoTexto)}${s("Ações", cb.acoes)}</div>
         <p class="small">${atributoIds.map(a => `${atributoNomes[a]} ${est.campos[a]}`).join(", ")}</p>
-        ${est.habilidades.map(h => `<div class="modelo-hab"><b>${esc(h.nome)}</b> <span class="small">${esc([h.execucao, num(h.energia, 0) ? `${h.energia} de energia` : "", h.dano].filter(Boolean).join(", "))}</span><br>${esc(h.descricao)}</div>`).join("")}
+        ${est.habilidades.map(h => `<div class="modelo-hab"><b>${esc(h.nome)}</b> <span class="small">${esc([`${FRCombate.custoDe(h, nivel)} de energia`, FRMesa.resumoEfeitos(h)].filter(Boolean).join(", "))}</span><br>${esc(h.descricao)}</div>`).join("")}
         <div class="form-grid" style="border-top: 1px solid var(--line); padding-top: 14px;">
             <label class="bb-campo">Quantidade<input type="number" min="1" max="30" data-mod="qtd" value="${modUI.qtd}"></label>
             <label class="bb-campo">Lado<select data-mod="tipo"><option value="inimigo"${modUI.tipo === "inimigo" ? " selected" : ""}>Inimigo</option><option value="aliado"${modUI.tipo === "aliado" ? " selected" : ""}>Aliado</option></select></label>
@@ -2134,7 +2152,7 @@ document.addEventListener("input", e => {
     const f = fichaAberta();
     if (!f) return;
     if (d.k !== undefined) editarCampo(f, t);
-    else if (d.list) { setPropLista(f.estado, d.list, num(d.i, -1), d.p, t.value); agendarSalvar(); }
+    else if (d.list) { setPropLista(f.estado, d.list, num(d.i, -1), d.p, t.value); if (d.list === "habilidades") custosDaFicha(); agendarSalvar(); }
 });
 
 document.addEventListener("change", e => {
@@ -2154,7 +2172,7 @@ document.addEventListener("change", e => {
     if (f && d.stat) { mudarAtributo(f, d.stat, t.value); return; }
     if (f && d.k === "nivel") { t.value = f.estado.campos.nivel; return; }
     if (f && t.tagName === "SELECT" && d.k !== undefined) { editarCampo(f, t); return; }
-    if (f && d.list) { setPropLista(f.estado, d.list, num(d.i, -1), d.p, t.value); if (d.p === "energia") atualizarLista("habilidades"); agendarSalvar(); return; }
+    if (f && d.list) { setPropLista(f.estado, d.list, num(d.i, -1), d.p, t.value); if (d.list === "habilidades") custosDaFicha(); agendarSalvar(); return; }
 
     const id = d.id;
     if (d.action === "renomear-grupo") { const g = dados.grupos.find(x => x.id === id); if (g) { g.nome = t.value.trim() || g.nome; mudou(); } }

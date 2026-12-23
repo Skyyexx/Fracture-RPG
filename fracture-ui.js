@@ -115,18 +115,37 @@ function efeitosHtml(h, at) {
     const op = (lista, sel) => lista.map(([v, n]) => `<option value="${v}"${v === sel ? " selected" : ""}>${n}</option>`).join("");
     const linha = (id, abre, html) => `<div class="ef-linha" data-cor="${id}" data-ef-linha="${id}"${abre ? "" : " hidden"}>${html}</div>`;
     const numero = (id, rot, ph) => linha(id, h[id], `<div class="field"><label>${rot}</label><input ${at(id)} data-ef-dados placeholder="${ph}" value="${escapar(h[id])}"></div><small data-ef-media></small>`);
-    const efeito = (id, rot, bom, nota) => {
-        const comNumero = FRCombate.EFEITOS.filter(e => bom || !e.soBuff).map(e => [e.id, e.nome]), cond = FR.CONDICOES.filter(c => !!c.bom === bom).map(c => [c.id, c.nome]);
-        const temNumero = !h[id] || comNumero.some(e => e[0] === h[id]);
-        return linha(id, h[id], `<div class="field"><label>${rot}</label><select ${at(id)} data-ef-tipo><option value="">Escolha</option><optgroup label="Com número">${op(comNumero, h[id])}</optgroup><optgroup label="Condições">${op(cond, h[id])}</optgroup></select></div>
-            <div class="field" data-ef-valor${temNumero ? "" : " hidden"}><label>${bom ? "Quanto aumenta" : "Quanto diminui"}</label><input type="number" min="1" max="${bom ? 50 : 10}" ${at(id + "Valor")} placeholder="2" value="${escapar(h[id + "Valor"])}"></div><small>${nota}</small>`);
+    // vários de uma vez: cada efeito é um botão, e os que têm número abrem o campo ao lado
+    const efeitos = (id, rot, bom, nota) => {
+        const lista = h[id + "s"] || [], tem = x => lista.find(k => k.id === x);
+        const item = (x, nome, max, dica) => { const k = tem(x); return `<span class="ef-item"><button type="button" class="chip" data-ef-item="${x}" aria-pressed="${!!k}" title="${escapar(dica)}">${nome}</button>${max ? `<input type="number" min="1" max="${max}" data-ef-num value="${escapar(k ? k.valor || 2 : 2)}" aria-label="Quanto em ${nome}"${k ? "" : " hidden"}>` : ""}</span>`; };
+        return linha(id, lista.length, `<div class="ef-rot">${rot}</div><div class="ef-itens">${FRCombate.EFEITOS.filter(e => bom || !e.soBuff).map(e => item(e.id, e.nome, e.max, e.id === "vida" ? "Absorve o dano antes da vida de verdade." : `${bom ? "Aumenta" : "Diminui"} ${e.nome.toLowerCase()}.`)).join("")}${FR.CONDICOES.filter(c => !!c.bom === bom).map(c => item(c.id, c.nome, 0, c.efeito)).join("")}</div>
+            <input type="hidden" ${at(id + "s")} data-ef-json value="${escapar(JSON.stringify(lista))}"><small>${nota}</small>`);
     };
-    const chip = (id, rot) => `<button type="button" class="chip" data-cor="${id}" data-ef="${id}" aria-pressed="${!!h[id]}">${rot}</button>`;
-    return `<div class="ef"><div class="ef-chips"><span>O que ela faz:</span>${chip("dano", "Dano")}${chip("cura", "Cura")}${chip("buff", "Buff")}${chip("debuff", "Debuff")}</div>
+    const chip = (id, rot, on) => `<button type="button" class="chip" data-cor="${id}" data-ef="${id}" aria-pressed="${!!on}">${rot}</button>`, dura = (h.buffs || []).length || (h.debuffs || []).length || h.duracao;
+    return `<div class="ef"><div class="ef-chips"><span>O que ela faz:</span>${chip("dano", "Dano", h.dano)}${chip("cura", "Cura", h.cura)}${chip("buff", "Buff", (h.buffs || []).length)}${chip("debuff", "Debuff", (h.debuffs || []).length)}</div>
         ${numero("dano", "Dano", "ex.: 2d8+3")}${numero("cura", "Cura", "ex.: 2d6+2")}
-        ${efeito("buff", "O que melhora", true, "Vai para o aliado que você escolher. Se o alvo for um inimigo, fica com você quando acertar.")}${efeito("debuff", "O que piora", false, "Vai para o inimigo quando você acertar.")}
-        <div class="ef-linha" data-cor="tempo" data-ef-linha="duracao"${h.buff || h.debuff || h.duracao ? "" : " hidden"}><div class="field"><label>Quanto tempo dura</label><select ${at("duracao")} data-ef-tempo>${op([["", "1 rodada (padrão)"], ["Instantânea", "Instantânea"], ["1 rodada", "1 rodada"], ["X rodadas", "Mais de uma rodada"], ["Cena", "A cena toda"]], h.duracao)}</select></div>
-            <div class="field" data-ef-rodadas${h.duracao === "X rodadas" ? "" : " hidden"}><label>Quantas rodadas</label><input type="number" min="1" max="99" ${at("duracaoValor")} placeholder="2" value="${escapar(h.duracaoValor)}"></div></div></div>`;
+        ${efeitos("buff", "O que melhora (pode marcar vários)", true, "Vai para o aliado que você escolher. Se o alvo for um inimigo, fica com você quando acertar.")}${efeitos("debuff", "O que piora (pode marcar vários)", false, "Vai para o inimigo quando você acertar.")}
+        <div class="ef-linha" data-cor="tempo" data-ef-linha="duracao"${dura ? "" : " hidden"}><div class="field"><label>Quanto tempo dura</label><select ${at("duracao")} data-ef-tempo>${op([["", "1 rodada (padrão)"], ["Instantânea", "Instantânea"], ["1 rodada", "1 rodada"], ["X rodadas", "Mais de uma rodada"], ["Cena", "A cena toda"]], h.duracao)}</select></div>
+            <div class="field" data-ef-rodadas${h.duracao === "X rodadas" ? "" : " hidden"}><label>Quantas rodadas</label><input type="number" min="1" max="99" ${at("duracaoValor")} placeholder="2" value="${escapar(h.duracaoValor)}"></div></div>
+        <div class="ef-linha" data-cor="tempo"><div class="field"><label>Perícia do teste (opcional)</label><select ${at("pericia")} data-ef-pericia>${op([["", "Nenhuma: usa o seu ataque"]].concat(FR.PERICIAS.map(p => [p.chave, p.nome])), h.pericia)}</select></div><small data-ef-teste>${testeTexto(h.pericia)}</small></div>
+        <p class="ef-custo" data-ef-custo></p></div>`;
+}
+function testeTexto(chave) {
+    if (!chave) return "Só rola quando o alvo é um inimigo, contra a defesa dele.";
+    return FRCombate.PERICIAS_ATAQUE.indexOf(chave) >= 0 ? "Rola contra a defesa do inimigo." : `O inimigo resiste com ${FRCombate.resisteCom(chave).nome}. Em você ou em um aliado, o teste é aberto e o mestre diz o que acontece.`;
+}
+// Mostra o gasto calculado no cartão da habilidade. Devolve o gasto da versão normal.
+function efeitosCusto(cartao, h, est) {
+    const C = FRCombate, lv = FR.nivel(est), max = FR.combate(est).energiaMax, custo = C.custoDe(h, lv, false), auto = C.temEfeito(h, false), txt = cartao.querySelector("[data-ef-custo]");
+    const campo = (x, valor, preso) => { if (!x) return; if (preso) x.value = valor; x.readOnly = preso; x.classList.toggle("auto", preso); x.title = preso ? "Calculado pelo que a habilidade faz" : ""; };
+    campo(cartao.querySelector("[data-energia]"), custo, auto);
+    const g = h.ngc, apr = g ? C.custoDe(h, lv, true) : 0;
+    if (g) campo(cartao.querySelector("[data-energia-ngc]"), apr, !!(FR.lerDados(g.dano) || FR.lerDados(g.cura)));
+    const forca = Math.round(C.forcaDe(h, lv, false) * 10) / 10;
+    txt.innerHTML = auto ? `Gasta <b>${custo}</b> de energia, calculado sozinho. A força dela é de ${String(forca).replace(".", ",")} ${forca >= 2 ? "ataques comuns" : "ataque comum"} do level ${lv}.${g ? ` A aprimorada gasta <b>${apr}</b>.` : ""}${Math.max(custo, apr) > max ? ` Passa da sua energia máxima, que é ${max}.` : ""}` : "Sem dano, cura, buff ou debuff, você escreve o gasto de energia.";
+    txt.classList.toggle("passou", Math.max(custo, apr) > max);
+    return custo;
 }
 function efeitosMedia(no) {
     no.querySelectorAll("[data-ef-dados]").forEach(x => {
@@ -134,6 +153,20 @@ function efeitosMedia(no) {
         s.textContent = l ? `Em média ${Math.round(FR.mediaDados(x.value))}.` : x.value.trim() ? "Escreva como 2d8+3." : "";
     });
 }
+// Junta os botões marcados no campo escondido, que é o que a ficha lê
+function guardarEfeitos(linha) {
+    const json = linha.querySelector("[data-ef-json]");
+    json.value = JSON.stringify([...linha.querySelectorAll('[data-ef-item][aria-pressed="true"]')].map(b => { const n = b.nextElementSibling; return { id: b.dataset.efItem, valor: n ? n.value : "" }; }));
+    json.dispatchEvent(new Event("input", { bubbles: true }));
+}
+document.addEventListener("click", e => {
+    const b = e.target.closest("[data-ef-item]");
+    if (!b) return;
+    const liga = b.getAttribute("aria-pressed") !== "true", n = b.nextElementSibling;
+    b.setAttribute("aria-pressed", String(liga));
+    if (n) { n.hidden = !liga; if (liga) n.select(); }
+    guardarEfeitos(b.closest("[data-ef-linha]"));
+});
 // Abre e fecha as partes do formulário. Vale para qualquer habilidade da página.
 document.addEventListener("click", e => {
     const b = e.target.closest("[data-ef]");
@@ -141,8 +174,11 @@ document.addEventListener("click", e => {
     const ef = b.closest(".ef"), liga = b.getAttribute("aria-pressed") !== "true", linha = ef.querySelector(`[data-ef-linha="${b.dataset.ef}"]`), campo = linha.querySelector("input, select");
     b.setAttribute("aria-pressed", String(liga));
     linha.hidden = !liga;
-    if (liga) campo.focus();
-    else if (campo.value) { campo.value = ""; campo.dispatchEvent(new Event(campo.tagName === "SELECT" ? "change" : "input", { bubbles: true })); if (campo.tagName === "SELECT") campo.dispatchEvent(new Event("input", { bubbles: true })); }
+    const json = linha.querySelector("[data-ef-json]");
+    if (json) {
+        if (!liga) { linha.querySelectorAll("[data-ef-item]").forEach(x => x.setAttribute("aria-pressed", "false")); linha.querySelectorAll("[data-ef-num]").forEach(x => { x.hidden = true; }); guardarEfeitos(linha); }
+    } else if (liga) campo.focus();
+    else if (campo.value) { campo.value = ""; campo.dispatchEvent(new Event("input", { bubbles: true })); }
     const dura = ef.querySelector('[data-ef-linha="duracao"]');
     dura.hidden = !(["buff", "debuff"].some(x => ef.querySelector(`[data-ef="${x}"]`).getAttribute("aria-pressed") === "true") || dura.querySelector("select").value);
 });
@@ -151,9 +187,10 @@ document.addEventListener("input", e => {
     if (!ef) return;
     if (t.dataset.efDados !== undefined) efeitosMedia(ef);
     if (t.dataset.efTempo !== undefined) ef.querySelector("[data-ef-rodadas]").hidden = t.value !== "X rodadas";
-    if (t.dataset.efTipo !== undefined) t.closest("[data-ef-linha]").querySelector("[data-ef-valor]").hidden = !!t.value && !FRCombate.EFEITOS.some(x => x.id === t.value);
+    if (t.dataset.efNum !== undefined) guardarEfeitos(t.closest("[data-ef-linha]"));
+    if (t.dataset.efPericia !== undefined) ef.querySelector("[data-ef-teste]").textContent = testeTexto(t.value);
 });
 
-window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar, regras, efeitosHtml, efeitosMedia };
+window.FRUI = { criarFundo, mostrarRolagem, fecharDado, avisar, radar, regras, efeitosHtml, efeitosMedia, efeitosCusto };
 criarFundo();
 })();
