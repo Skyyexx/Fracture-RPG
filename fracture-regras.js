@@ -325,8 +325,16 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <ul><li><b>Ataque:</b> d20 + Luta, Pontaria ou Magia contra a <b>defesa</b> do alvo. Igualou, acertou.</li>
 <li><b>Defesa:</b> 10 + bônus de Agilidade + Reflexo. É um número fixo, ninguém rola para defender.</li>
 <li><b>Dano:</b> dado da arma + metade de (atributo + level). O atributo é Físico, ou Vontade se a arma for mágica.</li>
-<li><b>Crítico:</b> 20 no dado acerta sempre e causa 50% a mais de dano.</li></ul>
-<h3>Armas</h3>${tabela(["Classe", "Dano", "Acerto"], [["Leve", "1d6", "+1"], ["Média", "1d8", "0"], ["Pesada", "1d12", "−1"]])}</section>
+<li><b>Crítico:</b> 20 no dado acerta sempre e causa 50% a mais de dano.</li></ul></section>
+<section><h3>Armas</h3>
+<p>O <b>tipo</b> diz qual perícia acerta com a arma e qual atributo aumenta o dano dela. Escolha na ficha, em <b>Arma principal</b>.</p>
+${tabela(["Tipo", "Exemplos", "Acerta com", "Dano usa"], [["Corpo a corpo", "espada, soco", "Luta", "Físico"], ["À distância", "arco, pistola", "Pontaria", "Físico"], ["Mágica", "cajado, rajada de ki", "Magia", "Vontade"]])}
+<ul><li><b>Automático (a melhor):</b> a ficha usa a perícia com o maior bônus entre Luta, Pontaria e Magia, e muda sozinha se outra passar na frente. Se empatar, vale a primeira nessa ordem. Na dúvida, deixe nesse.</li>
+<li>O tipo vale também para as <b>habilidades</b> sem perícia escolhida: elas acertam com a mesma perícia da arma.</li></ul>
+<p>A <b>classe</b> é o peso da arma: quanto mais pesada, mais dano e menos acerto.</p>
+${tabela(["Classe", "Dano", "Acerto"], [["Leve", "1d6", "+1"], ["Média", "1d8", "0"], ["Pesada", "1d12", "−1"]])}
+<ul><li><b>Outra:</b> você escreve o dado da arma. Combine com o mestre.</li>
+<li><b>Bônus de dano</b> e <b>bônus de defesa</b> somam direto no resultado. Servem para itens especiais que o mestre der.</li></ul></section>
 <section><h3>Reações</h3>
 <p>Uma por rodada. Volta no começo do seu turno.</p>
 <ul><li><b>Bloquear:</b> d20 + Resistência contra o total do ataque. Passou, leva metade do dano.</li>
