@@ -603,7 +603,7 @@ function vista(c, m, cena, tudo) {
     const cartas = ids.map(id => {
         const f = m.achar(id), it = item(c, id);
         if (!f) return null;
-        const k = { id, dono: f.dono || "", nome: f.nome, sub: f.sub || "", lado: f.lado, esquerda: f.esquerda === undefined ? f.lado === "jogador" : !!f.esquerda, inimigo: f.inimigo, foto: !!f.foto, cor: f.cor || "", vidaPct: f.vida <= 0 ? 0 : Math.max(1, Math.round(f.vida / f.vidaMax * 100)), caido: f.vida <= 0, morto: f.vida < 0, conds: it ? it.conds.map(x => { const k = info(x); return { nome: k.nome, bom: !!k.bom, rod: x.rod }; }) : [], fora: f.lado === "jogador" && !!f.dono && !f.online };
+        const k = { id, dono: f.dono || "", nome: f.nome, sub: f.sub || "", lado: f.lado, esquerda: f.esquerda === undefined ? f.lado === "jogador" : !!f.esquerda, inimigo: f.inimigo, tipo: f.tipo || "", foto: !!f.foto, cor: f.cor || "", vidaPct: f.vida <= 0 ? 0 : Math.max(1, Math.round(f.vida / f.vidaMax * 100)), caido: f.vida <= 0, morto: f.vida < 0, conds: it ? it.conds.map(x => { const k = info(x); return { nome: k.nome, bom: !!k.bom, rod: x.rod }; }) : [], fora: f.lado === "jogador" && !!f.dono && !f.online };
         if (!f.inimigo || tudo) Object.assign(k, { vida: f.vida, vidaMax: f.vidaMax, energia: f.energia, energiaMax: f.energiaMax });
         if (it) {
             k.ini = it.ini;

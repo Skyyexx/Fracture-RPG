@@ -410,7 +410,8 @@ ${tabela(["Condição", "Efeito"], CONDICOES.map(c => [c.nome, c.efeito]))}
 <li>Depois da ação, o turno passa sozinho. Para segurar, desligue <b>Passar sozinho</b>. Termine com <b>Encerrar combate</b>: os jogadores recuperam tudo sozinhos, menos quem morreu, e os NPCs ficam como estavam. Para trazer alguém de volta, mude a vida na ficha.</li>
 <li><b>Chamar alguém no meio:</b> clique em <b>+ Carta</b> no lado da mesa em que você quer a carta e escolha uma ficha pronta ou crie capangas na hora a partir de um modelo. Quem entra gira a iniciativa e já cai no lugar certo da ordem.</li>
 <li><b>Tirar alguém:</b> clique na carta e depois em <b>Tirar da mesa</b>. A ficha continua guardada.</li>
-<li><b>Mudar de lado:</b> arraste a carta até o outro lado e solte. Se soltar no mesmo lado, ela volta para o lugar. Também dá para clicar nela e usar <b>Mudar de lado</b>. O lado é só o lugar da carta. Quem é inimigo ou aliado depende do tipo da ficha.</li></ol></section>
+<li><b>Mudar de lado:</b> arraste a carta até o outro lado e solte. Se soltar no mesmo lado, ela volta para o lugar. Também dá para clicar nela e usar <b>Mudar de lado</b>. O lado é só o lugar da carta.</li>
+<li><b>Trocar entre inimigo, aliado e jogador:</b> clique na carta e escolha em <b>Esta carta é</b>. Ela fica no mesmo lugar e a cor muda na hora para todo mundo: vermelho é inimigo, verde é jogador e dourado é aliado.</li></ol></section>
 <section><h3>Patentes</h3>
 <p>A patente deixa uma ficha sua mais fraca ou mais forte <b>sem mudar o level</b>. Só você vê e mexe. Na ficha do jogador ela não existe.</p>
 ${tabela(["Patente", "Vida", "Dano", "Ações", "Quando usar"], ORDEM_PATENTES.map(p => [PATENTES[p].nome, Math.round(PATENTES[p].vida * 100) + "%", Math.round(PATENTES[p].dano * 100) + "%", PATENTES[p].acoes, USO_PATENTES[p]]))}

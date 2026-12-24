@@ -49,6 +49,8 @@ function tagsHabilidade(h, apr) {
 }
 
 // Só a parte de efeitos, para o resumo na ficha
+// Cor da carta: vermelho para inimigo, verde para jogador, dourado para aliado
+function timeDe(k) { return k.inimigo ? "inimigo" : k.tipo || (k.lado === "jogador" ? "jogador" : "aliado"); }
 function resumoEfeitos(h) { return tagsHabilidade(Object.assign({}, h, { execucao: "" }), false).replace(/^ação padrão(, )?/, ""); }
 
 /* ---------- Formação: tamanho e lugar de cada carta ----------
@@ -76,7 +78,7 @@ function formacao(n, larg, alt, maxima) {
 }
 
 /* ctx: { mestre, meu() -> id da minha carta (ficha), estado(id) -> ficha de quem age, foto(id) -> url,
-          pedir(p) -> manda { tipo, de, ... }; só no mestre: abrir(id) -> abre a ficha, adicionar(esquerda), tirar(id), podeTirar(id), mudarLado(id) } */
+          pedir(p) -> manda { tipo, de, ... }; só no mestre: abrir(id) -> abre a ficha, adicionar(esquerda), tirar(id), podeTirar(id), mudarLado(id), tipos, tipo(id), mudarTipo(id, tipo) } */
 function criar(el, ctx) {
     let v = null, ultima = "", vistos = null, pct = {}, turnoVisto = "", esperando = 0, tempoEspera = null;
     const ui = { alvo: "", ator: "", aba: "ataque", modo: "", mod: 0, multi: null, extras: [] };
@@ -86,6 +88,13 @@ function criar(el, ctx) {
 
     const carta = id => v ? v.cartas.find(k => k.id === id) : null;
     const minha = () => ctx.mestre ? null : carta(ctx.meu());
+    // carta de inimigo chega sem números, mas a pessoa sempre vê os da própria ficha
+    function completarMinha() {
+        const eu = minha();
+        if (!eu || eu.vidaMax !== undefined) return;
+        const est = ctx.estado(eu.id), cb = FR.combate(est), n = (x, max) => String(x || "").trim() === "" ? max : Number(x) || 0;
+        Object.assign(eu, { vidaMax: cb.vidaMax, vida: n(est.campos.vidaAtual, cb.vidaMax), energiaMax: cb.energiaMax, energia: n(est.campos.energiaAtual, cb.energiaMax) });
+    }
     const nomeDe = id => (carta(id) || { nome: "Alguém" }).nome;
     const turnos = () => !!v && v.fase === "turnos";
 
@@ -156,7 +165,7 @@ function criar(el, ctx) {
             nos.set(k.id, no);
         }
         const vez = v.atual === k.id;
-        const cls = ["mj-carta", k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado", vez ? "vez" : "", k.caido ? "caido" : "", k.morto ? "morto" : "", k.fora ? "fora" : "", no.classList.contains("golpe") ? "golpe" : "", no.classList.contains("ini-rola") ? "ini-rola" : "", no.classList.contains("arrastando") ? "arrastando" : ""].filter(Boolean).join(" ");
+        const cls = ["mj-carta", timeDe(k), vez ? "vez" : "", k.caido ? "caido" : "", k.morto ? "morto" : "", k.fora ? "fora" : "", no.classList.contains("golpe") ? "golpe" : "", no.classList.contains("ini-rola") ? "ini-rola" : "", no.classList.contains("arrastando") ? "arrastando" : ""].filter(Boolean).join(" ");
         if (no.className !== cls) no.className = cls;
         no.style.setProperty("--cor", k.cor || "");
         if (!k.cor) no.style.removeProperty("--cor");
@@ -276,7 +285,7 @@ function criar(el, ctx) {
             partes.situacao.insertAdjacentHTML("beforeend", barraPassa);
         }
         trocar(partes.botoes, `${minhaVez && eu.acoes ? `<button type="button" data-mj="passar"${esperando ? " disabled" : ""}>Passar a vez</button>` : ""}<button type="button" class="neutro btn-mini" data-mj="cheia">${document.body.classList.contains("mesa-cheia") ? "Sair da tela cheia" : "Tela cheia"}</button>`);
-        trocar(partes.ordem, turnos() ? `<ol class="mj-ordem">${v.cartas.map(k => `<li class="${k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado"}${k.id === v.atual ? " vez" : ""}${k.caido ? " caido" : ""}${k.morto ? " morto" : ""}">${esc(k.nome)}</li>`).join("")}</ol>` : "");
+        trocar(partes.ordem, turnos() ? `<ol class="mj-ordem">${v.cartas.map(k => `<li class="${timeDe(k)}${k.id === v.atual ? " vez" : ""}${k.caido ? " caido" : ""}${k.morto ? " morto" : ""}">${esc(k.nome)}</li>`).join("")}</ol>` : "");
         trocar(partes.respostas, respostasHtml());
         ladoDesenhar(partes.jog, v.cartas.filter(k => k.esquerda), "Ninguém conectado ainda.");
         ladoDesenhar(partes.npc, v.cartas.filter(k => !k.esquerda), "Ninguém deste lado por enquanto.");
@@ -431,7 +440,8 @@ function criar(el, ctx) {
         }
         folha.innerHTML = `<div class="mj-folha" role="dialog" aria-modal="true" aria-label="Ação em ${esc(alvo.nome)}">
             <div class="mj-folha-topo"><div class="mj-foto">${fotoHtml(alvo)}</div><div><small>${si ? "Em si" : "Alvo"}</small><strong>${esc(alvo.nome)}</strong><span class="mj-barra vida"><i style="transform:scaleX(${alvo.vidaPct / 100})"></i></span>${aviso ? `<span class="mj-aviso">${aviso}</span>` : ""}</div><button type="button" class="botao-remover" data-mj="fechar" aria-label="Fechar">×</button></div>
-            ${ctx.mestre ? `<div class="mj-quem">${preparando ? "" : `<div class="field"><label>Quem age</label><select data-mj-campo="ator">${v.cartas.filter(k => !k.caido || k.id === ator.id).map(k => `<option value="${esc(k.id)}"${k.id === ator.id ? " selected" : ""}>${esc(k.nome)}</option>`).join("")}</select></div>`}<button type="button" class="btn-mini neutro" data-mj="ficha">Abrir ficha</button><button type="button" class="btn-mini neutro" data-mj="lado">Mudar de lado</button>${ctx.podeTirar(alvo.id) ? `<button type="button" class="btn-mini mj-tirar" data-mj="tirar">Tirar da mesa</button>` : ""}</div>` : ""}
+            ${ctx.mestre ? `<div class="mj-quem">${preparando ? "" : `<div class="field"><label>Quem age</label><select data-mj-campo="ator">${v.cartas.filter(k => !k.caido || k.id === ator.id).map(k => `<option value="${esc(k.id)}"${k.id === ator.id ? " selected" : ""}>${esc(k.nome)}</option>`).join("")}</select></div>`}<button type="button" class="btn-mini neutro" data-mj="ficha">Abrir ficha</button><button type="button" class="btn-mini neutro" data-mj="lado">Mudar de lado</button>${ctx.podeTirar(alvo.id) ? `<button type="button" class="btn-mini mj-tirar" data-mj="tirar">Tirar da mesa</button>` : ""}</div>
+            <div class="mj-time"><span>Esta carta é</span>${Object.entries(ctx.tipos).map(([t, rot]) => `<button type="button" class="chip ${t}" data-mj="tipo" data-t="${t}" aria-pressed="${ctx.tipo(alvo.id) === t}">${rot}</button>`).join("")}</div>` : ""}
             ${ui.multi || preparando ? "" : `<div class="mj-abas">${aba("ataque", "Atacar")}${aba("hab", "Habilidades")}${aba("pericia", "Perícias")}</div>`}
             <div class="mj-folha-corpo">${corpo}</div>
             ${preparando ? "" : `<div class="mj-rolagem">${modo("", "Normal")}${modo("vantagem", "Vantagem")}${modo("desvantagem", "Desvantagem")}<label>Bônus <input type="number" data-mj-campo="mod" value="${ui.mod}" min="-20" max="20"></label></div>`}</div>`;
@@ -528,6 +538,7 @@ function criar(el, ctx) {
         else if (d.mj === "ficha") { const id = ui.alvo; fecharFolha(); ctx.abrir(id); }
         else if (d.mj === "tirar") { const id = ui.alvo; fecharFolha(); ctx.tirar(id); }
         else if (d.mj === "lado") { const id = ui.alvo; fecharFolha(); ctx.mudarLado(id); }
+        else if (d.mj === "tipo") ctx.mudarTipo(ui.alvo, d.t);
         else if (d.mj === "mais") ctx.adicionar(d.lado === "esq");
         else if (d.mj === "atacar") agir({ acao: "ataque" });
         else if (d.mj === "per") agir({ acao: "pericia", pericia: d.p });
@@ -622,6 +633,7 @@ function criar(el, ctx) {
         const primeira = vistos === null, ids = new Set(nova.eventos.map(e => e.id)), novas = primeira ? [] : nova.eventos.filter(e => !vistos.has(e.id)).reverse();
         vistos = ids;
         v = nova;
+        completarMinha();
         desenhar();
         if (folha) { if (ui.alvo && carta(ui.alvo) && (ctx.mestre || v.fase !== "iniciativa" && v.fase !== "mao")) desenharFolha(); else fecharFolha(); }
         desenharChamada(false);
