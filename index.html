@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="fracture.css?v=11">
+<link rel="stylesheet" href="fracture.css?v=12">
 </head>
 <body class="ficha">
 
@@ -282,10 +282,10 @@
 </div>
 </div>
 
-<script src="fracture-regras.js?v=11"></script>
-<script src="fracture-ui.js?v=11"></script>
-<script src="fracture-combate.js?v=11"></script>
-<script src="fracture-mesa.js?v=11"></script>
+<script src="fracture-regras.js?v=12"></script>
+<script src="fracture-ui.js?v=12"></script>
+<script src="fracture-combate.js?v=12"></script>
+<script src="fracture-mesa.js?v=12"></script>
 <script>
 let pronto = false;
 let saveTimeout = null;
@@ -626,7 +626,7 @@ function coletarSimples(lista, classe) {
 function lerHabilidade(card) {
     const v = s => card.querySelector(s).value, h = { nome: v(".hab-nome"), descricao: v(".hab-descricao"), execucao: v(".hab-execucao"), alcance: v(".hab-alcance"), alvos: v(".hab-alvos"), energia: v(".hab-energia") };
     card.querySelectorAll("[data-hab]").forEach(x => { h[x.dataset.hab] = x.value; });
-    h.ngc = card.querySelector(".ngc-secao") ? { descricao: v(".ngc-descricao"), energia: v(".ngc-energia"), dano: v(".ngc-dano"), cura: v(".ngc-cura") } : null;
+    h.ngc = card.querySelector(".ngc-secao") ? { descricao: v(".ngc-descricao"), energia: v(".ngc-energia"), dano: v(".ngc-dano"), cura: v(".ngc-cura"), danoForca: v(".ngc-danoForca"), curaForca: v(".ngc-curaForca") } : null;
     return FRCombate.arrumarHabilidade(h);
 }
 function coletarHabilidades() { return [...document.querySelectorAll("#habilidadesLista .habilidade-card")].map(lerHabilidade); }

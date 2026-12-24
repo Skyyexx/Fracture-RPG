@@ -19,8 +19,8 @@ function item(c, id) { return c.itens.find(i => i.id === id) || null; }
 
 // Efeitos com número, que cada um monta na habilidade. No combate viram { id: "+defesa", v: 3, rod: 2 }.
 const EFEITOS = [
-    { id: "ataque", nome: "Ataque", campo: "atq", max: 10 }, { id: "defesa", nome: "Defesa", campo: "def", max: 10 }, { id: "dano", nome: "Dano", campo: "danoMais", max: 50 },
-    { id: "testes", nome: "Perícias", campo: "testes", max: 10 }, { id: "vida", nome: "Vida extra", campo: "vidaExtra", max: 200, soBuff: true }, { id: "regen", nome: "Vida por turno", campo: "regen", max: 50, soBuff: true }
+    { id: "ataque", nome: "Ataque", campo: "atq", max: 10 }, { id: "defesa", nome: "Defesa", campo: "def", max: 10 }, { id: "dano", nome: "Dano", campo: "danoMais", max: 50, cresce: true },
+    { id: "testes", nome: "Perícias", campo: "testes", max: 10 }, { id: "vida", nome: "Vida extra", campo: "vidaExtra", max: 200, soBuff: true, cresce: true }, { id: "regen", nome: "Vida por turno", campo: "regen", max: 50, soBuff: true, cresce: true }
 ];
 const VIDA_EXTRA = "+vida"; // some antes da vida de verdade
 // Nome e números de uma condição ou de um efeito. Nulo se não existe.
@@ -47,18 +47,18 @@ function listaEfeitos(v, bom) {
     return (Array.isArray(v) ? v : []).filter(x => {
         const id = x && x.id, vale = EFEITOS.some(e => e.id === id && (bom || !e.soBuff)) || FR.CONDICOES.some(k => k.id === id && !!k.bom === bom);
         return vale && !vistos.has(id) && vistos.add(id);
-    }).map(x => ({ id: x.id, valor: x.valor === undefined || x.valor === null ? "" : String(x.valor) }));
+    }).map(x => Object.assign({ id: x.id, valor: x.valor === undefined || x.valor === null ? "" : String(x.valor) }, x.base ? { base: String(x.base) } : {}));
 }
 
 // Deixa a habilidade no formato atual: dano, cura, buffs e debuffs separados. Aceita as de versões anteriores.
 function arrumarHabilidade(h) {
     const t = v => v === undefined || v === null ? "" : String(v);
-    const n = { nome: t(h.nome), descricao: t(h.descricao), execucao: t(h.execucao), alcance: t(h.alcance), alvos: t(h.alvos), pericia: FR.PERICIAS.some(p => p.chave === h.pericia) ? h.pericia : "", duracao: t(h.duracao), duracaoValor: t(h.duracaoValor), energia: t(h.energia), dano: t(h.dano), cura: t(h.cura), buffs: listaEfeitos(h.buffs, true), debuffs: listaEfeitos(h.debuffs, false), ngc: null };
+    const n = { nome: t(h.nome), descricao: t(h.descricao), execucao: t(h.execucao), alcance: t(h.alcance), alvos: t(h.alvos), pericia: FR.PERICIAS.some(p => p.chave === h.pericia) ? h.pericia : "", duracao: t(h.duracao), duracaoValor: t(h.duracaoValor), energia: t(h.energia), dano: t(h.dano), cura: t(h.cura), danoForca: t(h.danoForca), curaForca: t(h.curaForca), fixo: h.fixo ? "1" : "", buffs: listaEfeitos(h.buffs, true), debuffs: listaEfeitos(h.debuffs, false), ngc: null };
     // formato anterior: um buff e um debuff só
     if (h.buffs === undefined && h.buff) n.buffs = listaEfeitos([{ id: h.buff, valor: h.buffValor }], true);
     if (h.debuffs === undefined && h.debuff) n.debuffs = listaEfeitos([{ id: h.debuff, valor: h.debuffValor }], false);
     const g = h.ngc && typeof h.ngc === "object" ? h.ngc : null;
-    if (g) n.ngc = { descricao: t(g.descricao), energia: t(g.energia), dano: t(g.dano), cura: t(g.cura) };
+    if (g) n.ngc = { descricao: t(g.descricao), energia: t(g.energia), dano: t(g.dano), cura: t(g.cura), danoForca: t(g.danoForca), curaForca: t(g.curaForca) };
     if (h.cura === undefined) {
         // formato anterior: um número só, que podia ser dano ou cura, e uma condição
         const ehCura = h.efeito === "cura" || (!h.efeito && /\b(cura|curar|recupera|regenera|restaura)/i.test(`${n.nome} ${n.descricao}`));
@@ -137,13 +137,17 @@ function dadosPara(media) {
     const meio = (lados + 1) / 2, qtd = FR.clamp(Math.round(alvo * 0.7 / meio), 1, 8), fixo = Math.max(0, Math.round(media - qtd * meio));
     return `${qtd}d${lados}${fixo ? "+" + fixo : ""}`;
 }
-// As faixas prontas para esta habilidade: [{ nome, dados, custo }]
-function faixasDe(h, nivel, campo, apr) {
+function dadosDasFaixas(h, nivel, campo) {
     const base = baseDaFaixa(h, nivel, campo);
     let antes = 0;
-    return FAIXAS.map(f => {
-        const alvo = Math.max(base * f.x, antes + 1), dados = dadosPara(alvo), novo = { [campo]: dados };
-        antes = FR.mediaDados(dados);
+    return FAIXAS.map(f => { const dados = dadosPara(Math.max(base * f.x, antes + 1)); antes = FR.mediaDados(dados); return dados; });
+}
+const semEspaco = v => String(v || "").replace(/\s+/g, "").toLowerCase();
+// As faixas prontas para esta habilidade: [{ nome, dados, custo }]
+function faixasDe(h, nivel, campo, apr) {
+    const lista = dadosDasFaixas(h, nivel, campo);
+    return FAIXAS.map((f, k) => {
+        const dados = lista[k], novo = { [campo]: dados };
         return { nome: f[campo], dados, custo: custoDe(Object.assign({}, h, apr ? { ngc: Object.assign({}, h.ngc, novo) } : novo), nivel, !!apr) };
     });
 }
@@ -152,12 +156,39 @@ function faixaDe(h, nivel, campo, dados) {
     const media = FR.mediaDados(dados);
     if (!FR.lerDados(dados) || media <= 0) return null;
     const x = media / baseDaFaixa(h, nivel, campo), longe = f => Math.abs(Math.log(x / f.x));
-    const igual = faixasDe(h, nivel, campo).findIndex(f => f.dados === String(dados).replace(/\s+/g, "").toLowerCase());
+    const igual = dadosDasFaixas(h, nivel, campo).indexOf(semEspaco(dados));
     const i = igual >= 0 ? igual : FAIXAS.reduce((m, f, k) => longe(f) < longe(FAIXAS[m]) ? k : m, 0);
     return { i, nome: FAIXAS[i][campo], fora: igual >= 0 ? 0 : x < FAIXAS[0].x * 0.75 ? -1 : x > FAIXAS[FAIXAS.length - 1].x * 1.2 ? 1 : 0 };
 }
 // Que parte da vida de alguém comum do mesmo level esses dados valem, em média
 function parteDaVida(dados, nivel) { return FR.mediaDados(dados) / vidaComum(nivel); }
+
+/* ---------- a habilidade cresce com o level ----------
+   danoForca e curaForca guardam de onde o número veio: o nome de uma faixa ("Forte") ou o valor escrito e o level
+   em que foi escrito ("2d8+3@6"). Buff com número guarda o mesmo em base. Vazio = ainda não anotado: vale o de agora. */
+function crescer(base, nivel) {
+    const [valor, de] = base.split("@"), n = num(de, nivel);
+    if (n === nivel) return valor;
+    const media = FR.mediaDados(valor) * danoComum(nivel) / danoComum(n);
+    return /d/i.test(valor) ? dadosPara(media) : String(Math.max(1, Math.round(media)));
+}
+// Acerta os números da habilidade para o level. Muda a própria habilidade e a devolve.
+function ajustarAoNivel(h, nivel) {
+    [h, h.ngc].filter(Boolean).forEach(v => ["dano", "cura"].forEach(campo => {
+        const k = campo + "Forca", faixa = FAIXAS.findIndex(f => f[campo] === v[k]);
+        if (h.fixo || !FR.lerDados(v[campo])) v[k] = "";
+        else if (faixa >= 0) v[campo] = dadosDasFaixas(h, nivel, campo)[faixa];
+        else if (/@/.test(v[k])) v[campo] = crescer(v[k], nivel);
+        else { const i = dadosDasFaixas(h, nivel, campo).indexOf(semEspaco(v[campo])); v[k] = i >= 0 ? FAIXAS[i][campo] : `${String(v[campo]).trim()}@${nivel}`; }
+    }));
+    h.buffs.concat(h.debuffs).forEach(b => {
+        const e = EFEITOS.find(x => x.id === b.id);
+        if (h.fixo || !e || !e.cresce || !(num(b.valor, 0) > 0)) delete b.base;
+        else if (b.base) b.valor = String(FR.clamp(num(crescer(b.base, nivel), 1), 1, e.max));
+        else b.base = `${b.valor}@${nivel}`;
+    });
+    return h;
+}
 function rodadasDe(h) { return h.duracao === "Cena" ? 0 : h.duracao === "X rodadas" ? FR.clamp(num(h.duracaoValor, 1), 1, 99) : 1; }
 function habilidadesValidas(est) { return est.habilidades.map((h, i) => ({ h, i })).filter(x => String(x.h.nome || "").trim()); }
 
@@ -642,7 +673,7 @@ function normalizar(d, ids) {
 }
 
 raiz.FRCombate = {
-    MAO_TOTAL, VARIOS, EFEITOS, info, arrumarHabilidade, efeitosDe, listaEfeitos, custoDe, energiaAutomatica, forcaDe, FAIXAS, faixasDe, faixaDe, parteDaVida, temEfeito, periciaDe, resisteCom, PERICIAS_ATAQUE, passagem, dispensar, novo, item, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
+    MAO_TOTAL, VARIOS, EFEITOS, info, arrumarHabilidade, efeitosDe, listaEfeitos, custoDe, energiaAutomatica, forcaDe, FAIXAS, faixasDe, faixaDe, parteDaVida, ajustarAoNivel, temEfeito, periciaDe, resisteCom, PERICIAS_ATAQUE, passagem, dispensar, novo, item, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
     chamarIniciativa, girarIniciativa, avancarFase, escolherCarta, entrar, sair, encerrar, passar, ordenar, agir, respostas, responder, vista, normalizar
 };
 if (typeof module !== "undefined" && module.exports) module.exports = raiz.FRCombate;

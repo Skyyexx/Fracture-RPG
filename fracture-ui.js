@@ -131,11 +131,11 @@ function efeitosHtml(h, at) {
     const escapar = v => String(v || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const op = (lista, sel) => lista.map(([v, n]) => `<option value="${v}"${v === sel ? " selected" : ""}>${n}</option>`).join("");
     const linha = (id, abre, html) => `<div class="ef-linha" data-cor="${id}" data-ef-linha="${id}"${abre ? "" : " hidden"}>${html}</div>`;
-    const numero = (id, rot, ph) => linha(id, h[id], `<div class="field"><label>${rot}</label><input ${at(id)} data-ef-dados placeholder="${ph}" value="${escapar(h[id])}"></div><small data-ef-media></small><div class="ef-faixas" data-ef-faixas="${id}"></div>`);
+    const numero = (id, rot, ph) => linha(id, h[id], `<div class="field"><label>${rot}</label><input ${at(id)} data-ef-dados placeholder="${ph}" value="${escapar(h[id])}"><input type="hidden" ${at(id + "Forca")} data-ef-forca value="${escapar(h[id + "Forca"])}"></div><small data-ef-media></small><div class="ef-faixas" data-ef-faixas="${id}"></div><small data-ef-nota></small>`);
     // vários de uma vez: cada efeito é um botão, e os que têm número abrem o campo ao lado
     const efeitos = (id, rot, bom, nota) => {
         const lista = h[id + "s"] || [], tem = x => lista.find(k => k.id === x);
-        const item = (x, nome, max, dica) => { const k = tem(x); return `<span class="ef-item"><button type="button" class="chip" data-ef-item="${x}" aria-pressed="${!!k}" title="${escapar(dica)}">${nome}</button>${max ? `<input type="number" min="1" max="${max}" data-ef-num value="${escapar(k ? k.valor || 2 : 2)}" aria-label="Quanto em ${nome}"${k ? "" : " hidden"}>` : ""}</span>`; };
+        const item = (x, nome, max, dica) => { const k = tem(x); return `<span class="ef-item"><button type="button" class="chip" data-ef-item="${x}" data-base="${escapar(k && k.base)}" aria-pressed="${!!k}" title="${escapar(dica)}">${nome}</button>${max ? `<input type="number" min="1" max="${max}" data-ef-num value="${escapar(k ? k.valor || 2 : 2)}" aria-label="Quanto em ${nome}"${k ? "" : " hidden"}>` : ""}</span>`; };
         return linha(id, lista.length, `<div class="ef-rot">${rot}</div><div class="ef-itens">${FRCombate.EFEITOS.filter(e => bom || !e.soBuff).map(e => item(e.id, e.nome, e.max, e.id === "vida" ? "Absorve o dano antes da vida de verdade." : `${bom ? "Aumenta" : "Diminui"} ${e.nome.toLowerCase()}.`)).join("")}${FR.CONDICOES.filter(c => !!c.bom === bom).map(c => item(c.id, c.nome, 0, c.efeito)).join("")}</div>
             <input type="hidden" ${at(id + "s")} data-ef-json value="${escapar(JSON.stringify(lista))}"><small>${nota}</small>`);
     };
@@ -146,12 +146,13 @@ function efeitosHtml(h, at) {
         <div class="ef-linha" data-cor="tempo" data-ef-linha="duracao"${dura ? "" : " hidden"}><div class="field"><label>Quanto tempo dura</label><select ${at("duracao")} data-ef-tempo>${op([["", "1 rodada (padrão)"], ["Instantânea", "Instantânea"], ["1 rodada", "1 rodada"], ["X rodadas", "Mais de uma rodada"], ["Cena", "A cena toda"]], h.duracao)}</select></div>
             <div class="field" data-ef-rodadas${h.duracao === "X rodadas" ? "" : " hidden"}><label>Quantas rodadas</label><input type="number" min="1" max="99" ${at("duracaoValor")} placeholder="2" value="${escapar(h.duracaoValor)}"></div></div>
         <div class="ef-linha" data-cor="tempo"><div class="field"><label>Perícia do teste (opcional)</label><select ${at("pericia")} data-ef-pericia>${op([["", "Nenhuma: usa o seu ataque"]].concat(FR.PERICIAS.map(p => [p.chave, p.nome])), h.pericia)}</select></div><small data-ef-teste>${testeTexto(h.pericia)}</small></div>
+        <label class="ef-cresce"><input type="checkbox" data-ef-cresce${h.fixo ? "" : " checked"}> <span>Cresce com o level <small>Dano, cura, vida extra e energia sobem sozinhos.</small></span></label><input type="hidden" ${at("fixo")} data-ef-fixo value="${escapar(h.fixo)}">
         <p class="ef-custo" data-ef-custo></p></div>`;
 }
 // Dano e cura da versão aprimorada, com as mesmas forças prontas. Vazio = igual à normal.
 function efeitosNgcHtml(g, at) {
     const escapar = v => String(v || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    return [["dano", "Dano"], ["cura", "Cura"]].map(([id, rot]) => `<div class="ngc-linha" data-cor="${id}" data-ngc-linha="${id}"><div class="field"><label>${rot}</label><input ${at(id)} placeholder="igual à normal" value="${escapar(g[id])}"></div><div class="ef-faixas" data-ef-faixas="${id}" hidden></div></div>`).join("");
+    return [["dano", "Dano"], ["cura", "Cura"]].map(([id, rot]) => `<div class="ngc-linha" data-cor="${id}" data-ngc-linha="${id}"><div class="field"><label>${rot}</label><input ${at(id)} data-ef-dados placeholder="igual à normal" value="${escapar(g[id])}"><input type="hidden" ${at(id + "Forca")} data-ef-forca value="${escapar(g[id + "Forca"])}"></div><div class="ef-faixas" data-ef-faixas="${id}" hidden></div></div>`).join("");
 }
 function testeTexto(chave) {
     if (!chave) return "Só rola quando o alvo é um inimigo, contra a defesa dele.";
@@ -159,7 +160,10 @@ function testeTexto(chave) {
 }
 // Mostra o gasto calculado no cartão da habilidade. Devolve o gasto da versão normal.
 function efeitosCusto(cartao, h, est) {
-    const C = FRCombate, lv = FR.nivel(est), max = FR.combate(est).energiaMax, custo = C.custoDe(h, lv, false), auto = C.temEfeito(h, false), txt = cartao.querySelector("[data-ef-custo]");
+    const C = FRCombate, lv = FR.nivel(est);
+    C.ajustarAoNivel(h, lv);
+    escreverAjuste(cartao, h);
+    const max = FR.combate(est).energiaMax, custo = C.custoDe(h, lv, false), auto = C.temEfeito(h, false), txt = cartao.querySelector("[data-ef-custo]");
     const campo = (x, valor, preso) => { if (!x) return; if (preso) x.value = valor; x.readOnly = preso; x.classList.toggle("auto", preso); x.title = preso ? "Calculado pelo que a habilidade faz" : ""; };
     campo(cartao.querySelector("[data-energia]"), custo, auto);
     const g = h.ngc, apr = g ? C.custoDe(h, lv, true) : 0;
@@ -168,6 +172,7 @@ function efeitosCusto(cartao, h, est) {
         const linha = cartao.querySelector(`[data-ef-linha="${x}"]`);
         if (!linha.hidden) mostrarFaixas(linha, h, x, lv, max, false);
         linha.querySelector("[data-ef-media]").textContent = linha.hidden ? "" : lerFaixa(h, x, lv, h[x]);
+        linha.querySelector("[data-ef-nota]").textContent = porQueMudou(h, x);
         const melhor = cartao.querySelector(`[data-ngc-linha="${x}"]`);
         if (!melhor) return;
         const usa = !!(h[x] || g[x]);
@@ -179,16 +184,41 @@ function efeitosCusto(cartao, h, est) {
     txt.classList.toggle("passou", Math.max(custo, apr) > max);
     return custo;
 }
+// Passa para o formulário os números que mudaram com o level
+function escreverAjuste(cartao, h) {
+    const por = (x, valor) => { if (x && x.value !== valor) x.value = valor; };
+    ["dano", "cura"].forEach(campo => [[`[data-ef-linha="${campo}"]`, h], [`[data-ngc-linha="${campo}"]`, h.ngc]].forEach(([onde, v]) => {
+        const linha = cartao.querySelector(onde);
+        if (!linha || !v) return;
+        por(linha.querySelector("[data-ef-dados]"), v[campo]);
+        por(linha.querySelector("[data-ef-forca]"), v[campo + "Forca"]);
+    }));
+    [["buff", h.buffs], ["debuff", h.debuffs]].forEach(([id, lista]) => {
+        const linha = cartao.querySelector(`[data-ef-linha="${id}"]`);
+        lista.forEach(b => { const chip = linha.querySelector(`[data-ef-item="${b.id}"]`); chip.dataset.base = b.base || ""; if (b.base) por(chip.nextElementSibling, b.valor); });
+        por(linha.querySelector("[data-ef-json]"), JSON.stringify(lista));
+    });
+}
+// Explica os números menores ou maiores que o normal
+function porQueMudou(h, campo) {
+    const e = h.execucao, partes = [];
+    if (e === "Livre" || e === "Reação" || e === "Movimento") partes.push(`a execução é ${e.toLowerCase()} e você ainda age no mesmo turno, então cada força vale metade`);
+    if (e === "Completa") partes.push("a execução é completa, então cada força vale 15% a mais");
+    if (h.alvos === FRCombate.VARIOS) partes.push("são vários alvos, então cada um recebe 40%");
+    return partes.length ? `Nestes botões, ${partes.join(", e ")}.${campo === "cura" && e !== "Completa" ? " Para curar mais, use execução padrão em um alvo só." : ""}` : "";
+}
 // Botões com dano ou cura prontos para o level. Mudam junto com o level, os alvos e a execução.
 function mostrarFaixas(linha, h, campo, lv, max, apr) {
     const caixa = linha.querySelector("[data-ef-faixas]"), valor = apr ? h.ngc[campo] : h[campo], atual = FRCombate.faixaDe(h, lv, campo, valor);
-    if (!caixa.children.length) caixa.innerHTML = Array.from({ length: FRCombate.FAIXAS.length }, (_, i) => `<button type="button" class="ef-faixa" style="--f:${i * 4 + 4}%"><b></b><span></span><small></small></button>`).join("");
+    if (!caixa.children.length) caixa.innerHTML = Array.from({ length: FRCombate.FAIXAS.length }, (_, i) => `<button type="button" class="ef-faixa" style="--f:${i * 4 + 4}%"><b></b><span></span><em></em><small></small></button>`).join("");
     FRCombate.faixasDe(h, lv, campo, apr).forEach((f, i) => {
-        const b = caixa.children[i], [nome, dados, custo] = b.children, caro = f.custo > max;
+        const b = caixa.children[i], [nome, dados, vida, custo] = b.children, caro = f.custo > max;
         nome.textContent = f.nome;
         dados.textContent = f.dados;
         custo.textContent = `${f.custo} de energia`;
+        vida.textContent = `${campo === "cura" ? "cura" : "tira"} ${Math.round(FRCombate.parteDaVida(f.dados, lv) * 100)}% da vida`;
         b.dataset.dados = f.dados;
+        b.dataset.forca = f.nome;
         b.setAttribute("aria-pressed", String(!!atual && !atual.fora && atual.i === i));
         b.classList.toggle("caro", caro);
         b.title = caro ? `Passa da energia máxima, que é ${max}` : `Em média ${Math.round(FR.mediaDados(f.dados))}`;
@@ -207,14 +237,24 @@ function lerFaixa(h, campo, lv, valor) {
 document.addEventListener("click", e => {
     const b = e.target.closest(".ef-faixa");
     if (!b) return;
-    const campo = b.closest("[data-ef-linha], [data-ngc-linha]").querySelector("input");
+    const linha = b.closest("[data-ef-linha], [data-ngc-linha]"), campo = linha.querySelector("[data-ef-dados]"), forca = linha.querySelector("[data-ef-forca]");
     campo.value = b.dataset.dados;
     campo.dispatchEvent(new Event("input", { bubbles: true }));
+    forca.value = b.dataset.forca;
+    forca.dispatchEvent(new Event("input", { bubbles: true }));
 });
+// Escreveu outro valor: a conta do level recomeça dele. Vem antes de a página ler o campo.
+document.addEventListener("input", e => {
+    const d = e.target.dataset || {};
+    if (d.efNum !== undefined) { e.target.previousElementSibling.dataset.base = ""; guardarEfeitos(e.target.closest("[data-ef-linha]")); }
+    if (d.efDados === undefined) return;
+    const forca = e.target.parentNode.querySelector("[data-ef-forca]");
+    if (forca.value) { forca.value = ""; forca.dispatchEvent(new Event("input", { bubbles: true })); }
+}, true);
 // Junta os botões marcados no campo escondido, que é o que a ficha lê
 function guardarEfeitos(linha) {
     const json = linha.querySelector("[data-ef-json]");
-    json.value = JSON.stringify([...linha.querySelectorAll('[data-ef-item][aria-pressed="true"]')].map(b => { const n = b.nextElementSibling; return { id: b.dataset.efItem, valor: n ? n.value : "" }; }));
+    json.value = JSON.stringify([...linha.querySelectorAll('[data-ef-item][aria-pressed="true"]')].map(b => { const n = b.nextElementSibling; return { id: b.dataset.efItem, valor: n ? n.value : "", base: b.dataset.base || "" }; }));
     json.dispatchEvent(new Event("input", { bubbles: true }));
 }
 document.addEventListener("click", e => {
@@ -243,7 +283,7 @@ document.addEventListener("input", e => {
     const t = e.target, ef = t.closest && t.closest(".ef");
     if (!ef) return;
     if (t.dataset.efTempo !== undefined) ef.querySelector("[data-ef-rodadas]").hidden = t.value !== "X rodadas";
-    if (t.dataset.efNum !== undefined) guardarEfeitos(t.closest("[data-ef-linha]"));
+    if (t.dataset.efCresce !== undefined) { const fixo = ef.querySelector("[data-ef-fixo]"); fixo.value = t.checked ? "" : "1"; fixo.dispatchEvent(new Event("input", { bubbles: true })); }
     if (t.dataset.efPericia !== undefined) ef.querySelector("[data-ef-teste]").textContent = testeTexto(t.value);
 });
 

@@ -275,6 +275,8 @@ function migrarEstado(est) {
 
 // Páginas da aba Regras. mestre: true aparece só no painel.
 const tabela = (cab, linhas) => `<table><thead><tr>${cab.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+// Exemplos de como as forças prontas crescem. Iguais aos que a ficha calcula em fracture-combate.js.
+const CRESCE = nv => [nv, ...({ 1: [33, "2d8+5", "2d6+3", "2d12+7"], 6: [50, "2d12+9", "2d10+6", "3d12+12"], 12: [72, "3d12+12", "3d12+4", "5d12+13"], 20: [100, "5d12+13", "4d12+8", "7d12+18"], 30: [136, "7d12+16", "5d12+14", "8d12+35"] })[nv]];
 const REGRAS = [
 { id: "basico", nome: "O básico", html: `
 <section><h3>O teste</h3>
@@ -391,14 +393,21 @@ ${tabela(["Dano", "Cura", "Força", "Quando faz sentido"], [
 <li>Com <b>vários alvos</b>, cada um recebe 40% do valor. Em <b>movimento, livre e reação</b>, os dados caem pela metade, porque você ainda age no mesmo turno.</li>
 <li>Botão apagado passa da sua energia máxima.</li>
 <li>Quer outro valor? Escreva. A ficha diz a qual força ele equivale e avisa se passou do limite.</li>
-<li>Subiu de level? Escolha a força de novo para os dados acompanharem.</li></ul></section>
+</ul></section>
+<section><h3>A habilidade cresce com você</h3>
+<p>Quando o level muda, <b>dano, cura, vida extra, vida por turno, bônus de dano e energia</b> se ajustam sozinhos. Vale para jogadores, aliados e inimigos. A vida também sobe com o level, então a mesma força cura ou tira sempre a mesma parte dela.</p>
+${tabela(["Level", "Vida comum", "Dano Forte", "Cura Forte", "Cura Divina"], [1, 6, 12, 20, 30].map(CRESCE))}
+<ul><li>A tabela é de execução padrão em um alvo. Forte tira uns 45% da vida ou cura uns 33%, e Divina cura mais de 60%.</li>
+<li>Escreveu o seu valor? Ele fica igual no level de agora e cresce na mesma proporção depois.</li>
+<li>Bônus de ataque, defesa e perícias não crescem, porque um ponto vale o mesmo em qualquer level.</li>
+<li>Para travar os números, desmarque <b>Cresce com o level</b> na habilidade.</li></ul></section>
 <section><h3>Quanto custa</h3>
 <p>A ficha calcula o gasto sozinha. Ela compara a habilidade com um <b>ataque comum</b> do seu level: quanto mais forte, mais energia. A referência é a energia de um personagem comum do mesmo level, então quem investe em Vontade e Mental usa mais vezes.</p>
 ${tabela(["Força da habilidade", "Gasto"], [["Meio ataque comum", "uns 5%"], ["1 ataque comum", "8%"], ["1,5", "14%"], ["2", "28%"], ["3", "56%"]])}
 <ul><li><b>Livre e reação</b> gastam mais, porque você ainda ataca no mesmo turno.</li>
 <li><b>Vários alvos</b> multiplicam a força: por 3 no dano e por 2,5 no resto.</li>
 <li><b>Duração</b> conta até 5 rodadas, que é o tamanho de uma luta normal.</li>
-<li>Subiu de level? O gasto se ajusta, e os dados antigos ficam mais fracos perto do seu ataque. Escolha a força de novo.</li>
+<li>Subiu de level? Os dados e o gasto sobem juntos.</li>
 <li>Habilidade só de descrição não tem conta: você combina o gasto com o mestre e escreve.</li></ul></section>` },
 { id: "pericias", nome: "Perícias", html: `
 <section><h3>Treino</h3><p>São 5 pontos no level 1 e +1 a cada 2 levels. Cada ponto sobe um degrau: Treinado (+2), Especializado (+4), Mestre (+6).</p></section>
