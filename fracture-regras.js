@@ -312,7 +312,7 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <section><h3>O turno</h3>
 <ul><li><b>Cada turno:</b> uma ação padrão, um movimento e uma habilidade livre. A ação completa gasta a ação e o movimento.</li>
 <li>Ataque básico, teste de perícia e a maioria das habilidades gastam a <b>ação padrão</b>. Quando ela acaba, o turno acaba, então use antes o que for livre ou de movimento.</li>
-<li>Habilidade de <b>reação</b> pode ser usada fora da sua vez.</li>
+<li>Cada habilidade diz o que ela gasta do turno. Isso se chama <b>execução</b>, e a explicação de cada uma está em <b>Habilidades</b>.</li>
 </ul></section>
 <section><h3>Nocauteado e morto</h3>
 <ul><li><b>Vida exatamente 0:</b> nocauteado. A vez é pulada, mas uma cura coloca a pessoa de pé com a vida que ela recebeu.</li>
@@ -347,20 +347,50 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <section><h3>Montar uma habilidade</h3>
 <p>Na aba <b>Poderes</b>, abra a habilidade e preencha. A mesa usa estes campos:</p>
 <ul><li><b>O que ela faz:</b> marque Dano, Cura, Buff ou Debuff, um ou mais.</li>
-<li><b>Dano e cura:</b> escreva os dados, como 2d8+3. A ficha mostra a média.</li>
+<li><b>Dano e cura:</b> escolha uma das 8 forças prontas ou escreva os seus dados, como 2d8+3.</li>
 <li><b>Buff e debuff:</b> marque quantos quiser. Cada um muda ataque, defesa, dano ou perícias no valor que você escolher, ou é uma condição pronta.</li>
 <li><b>Vida extra:</b> buff que absorve o dano antes da vida de verdade. <b>Vida por turno</b> cura um pouco no começo de cada turno.</li>
 <li><b>Perícia do teste:</b> opcional, para quando a habilidade depende de algo que não é o seu ataque.</li>
 <li><b>Quanto tempo dura:</b> em rodadas, contadas nos turnos de quem está com o efeito. "A cena toda" dura até o combate acabar.</li>
 <li><b>Alvos:</b> um só ou vários de uma vez.</li>
-<li><b>Execução:</b> padrão, movimento, completa, livre ou reação.</li></ul></section>
+<li><b>Execução:</b> o que ela gasta do seu turno: padrão, movimento, completa, livre ou reação.</li></ul></section>
+<section><h3>As execuções</h3>
+<p>No seu turno você tem <b>1 ação padrão</b>, <b>1 movimento</b> e <b>1 livre</b>. Entre um turno seu e o próximo, tem também <b>1 reação</b>. A execução diz qual deles a habilidade gasta.</p>
+${tabela(["Execução", "O que gasta", "Quando usar"], [
+["Padrão", "A ação padrão, a mesma do ataque básico e do teste de perícia.", "Na sua vez. Depois dela o turno passa sozinho. É a mais comum e a referência do gasto de energia."],
+["Movimento", "O movimento. A ação padrão continua livre.", "Na sua vez, antes da ação padrão. Boa para um buff ou um golpe pequeno antes de atacar."],
+["Completa", "A ação padrão e o movimento juntos.", "Na sua vez, se ainda não gastou o movimento. É o golpe carregado: gasta um pouco menos de energia, e as forças prontas são 15% maiores."],
+["Livre", "Nem a ação nem o movimento, mas só dá para usar uma por turno.", "Na sua vez, antes da ação padrão. Soma com o movimento e com a ação no mesmo turno."],
+["Reação", "A sua reação, a mesma de bloquear, desviar e contra-atacar.", "A qualquer momento do combate, até na vez dos outros. Se usar, fica sem defesa até o seu próximo turno."]
+])}
+<ul><li>Dá para usar uma livre, uma de movimento e a ação padrão <b>no mesmo turno</b>. Deixe a ação padrão por último.</li>
+<li><b>Atordoado</b> perde a ação padrão, então também não usa a completa.</li>
+<li>A mesa não mede distância. Andar pela cena é combinado com o mestre e não gasta o movimento da carta.</li>
+<li>Se a execução ficar em branco, a mesa trata como padrão. Fora do combate, ela não faz diferença.</li></ul></section>
+<section><h3>Forças prontas</h3>
+<p>Marque <b>Dano</b> ou <b>Cura</b> e aparecem 8 botões, cada um com os dados e o gasto da habilidade inteira se você escolher aquele. Os valores já saem certos para o seu level. "Ataque comum" é o golpe básico de alguém do mesmo level.</p>
+${tabela(["Dano", "Cura", "Força", "Quando faz sentido"], [
+["Raspão", "Alívio", "0,5", "Quase de graça. Boa junto de um buff ou debuff."],
+["Fraco", "Fraca", "0,8", "Um pouco menos que o ataque comum."],
+["Médio", "Média", "1,2", "Um pouco mais que o ataque comum, para usar sempre."],
+["Sólido", "Boa", "1,5", "Bate mais e ainda é barata."],
+["Forte", "Forte", "1,9", "Gasta uns 25% da energia. Umas 4 vezes por combate."],
+["Brutal", "Intensa", "2,4", "Uns 40%. Duas vezes por combate."],
+["Devastador", "Milagrosa", "3", "Mais da metade. Uma vez por combate."],
+["Cataclísmico", "Divina", "3,6", "Quase toda a energia. É o golpe final."]
+])}
+<ul><li>A cura devolve uns 25% menos que o dano da mesma força, porque curar não precisa acertar.</li>
+<li>Com <b>vários alvos</b>, cada um recebe 40% do valor. Em <b>movimento, livre e reação</b>, os dados caem pela metade, porque você ainda age no mesmo turno.</li>
+<li>Botão apagado passa da sua energia máxima.</li>
+<li>Quer outro valor? Escreva. A ficha diz a qual força ele equivale e avisa se passou do limite.</li>
+<li>Subiu de level? Escolha a força de novo para os dados acompanharem.</li></ul></section>
 <section><h3>Quanto custa</h3>
 <p>A ficha calcula o gasto sozinha. Ela compara a habilidade com um <b>ataque comum</b> do seu level: quanto mais forte, mais energia. A referência é a energia de um personagem comum do mesmo level, então quem investe em Vontade e Mental usa mais vezes.</p>
 ${tabela(["Força da habilidade", "Gasto"], [["Meio ataque comum", "uns 5%"], ["1 ataque comum", "8%"], ["1,5", "14%"], ["2", "28%"], ["3", "56%"]])}
 <ul><li><b>Livre e reação</b> gastam mais, porque você ainda ataca no mesmo turno.</li>
 <li><b>Vários alvos</b> multiplicam a força: por 3 no dano e por 2,5 no resto.</li>
 <li><b>Duração</b> conta até 5 rodadas, que é o tamanho de uma luta normal.</li>
-<li>Subiu de level? O gasto se ajusta, e os dados antigos ficam mais fracos perto do seu ataque. Aumente os dados junto.</li>
+<li>Subiu de level? O gasto se ajusta, e os dados antigos ficam mais fracos perto do seu ataque. Escolha a força de novo.</li>
 <li>Habilidade só de descrição não tem conta: você combina o gasto com o mestre e escreve.</li></ul></section>` },
 { id: "pericias", nome: "Perícias", html: `
 <section><h3>Treino</h3><p>São 5 pontos no level 1 e +1 a cada 2 levels. Cada ponto sobe um degrau: Treinado (+2), Especializado (+4), Mestre (+6).</p></section>

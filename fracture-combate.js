@@ -118,6 +118,46 @@ function custoDe(h, nivel, apr) {
     // versão aprimorada sem números próprios: o que muda está na descrição, então o gasto escrito pode ser maior
     return v !== h && !FR.lerDados(v.dano) && !FR.lerDados(v.cura) ? Math.max(escrito, auto) : auto;
 }
+/* ---------- padrões de força ----------
+   Dano e cura prontos para cada level. x = quantos ataques comuns a faixa vale em um alvo só, gastando a ação padrão. */
+const FAIXAS = [
+    { dano: "Raspão", cura: "Alívio", x: 0.5 }, { dano: "Fraco", cura: "Fraca", x: 0.8 }, { dano: "Médio", cura: "Média", x: 1.2 }, { dano: "Sólido", cura: "Boa", x: 1.5 },
+    { dano: "Forte", cura: "Forte", x: 1.9 }, { dano: "Brutal", cura: "Intensa", x: 2.4 }, { dano: "Devastador", cura: "Milagrosa", x: 3 }, { dano: "Cataclísmico", cura: "Divina", x: 3.6 }
+];
+// Quanto vale x = 1 nesta habilidade. Pegar várias pessoas, ou não gastar a ação, pede números menores para a mesma faixa.
+function baseDaFaixa(h, nivel, campo) {
+    const rapida = h.execucao === "Livre" || h.execucao === "Reação" || h.execucao === "Movimento";
+    return danoComum(nivel) * (campo === "cura" ? 0.75 : 1) * (h.alvos === VARIOS ? 0.4 : 1) * (rapida ? 0.5 : h.execucao === "Completa" ? 1.15 : 1);
+}
+// Escreve uma média como dados: uns 70% em dados e o resto fixo, com no máximo 8 dados
+function dadosPara(media) {
+    const alvo = Math.max(1, Math.round(media));
+    if (alvo < 3) return String(alvo);
+    const lados = [12, 10, 8, 6, 4].find(l => alvo * 0.7 >= l + 1) || [8, 6, 4].find(l => (l + 1) / 2 <= alvo) || 4;
+    const meio = (lados + 1) / 2, qtd = FR.clamp(Math.round(alvo * 0.7 / meio), 1, 8), fixo = Math.max(0, Math.round(media - qtd * meio));
+    return `${qtd}d${lados}${fixo ? "+" + fixo : ""}`;
+}
+// As faixas prontas para esta habilidade: [{ nome, dados, custo }]
+function faixasDe(h, nivel, campo, apr) {
+    const base = baseDaFaixa(h, nivel, campo);
+    let antes = 0;
+    return FAIXAS.map(f => {
+        const alvo = Math.max(base * f.x, antes + 1), dados = dadosPara(alvo), novo = { [campo]: dados };
+        antes = FR.mediaDados(dados);
+        return { nome: f[campo], dados, custo: custoDe(Object.assign({}, h, apr ? { ngc: Object.assign({}, h.ngc, novo) } : novo), nivel, !!apr) };
+    });
+}
+// Em que faixa cai um valor escrito à mão: { i, nome, fora: -1 | 0 | 1 }. Nulo se não há dados.
+function faixaDe(h, nivel, campo, dados) {
+    const media = FR.mediaDados(dados);
+    if (!FR.lerDados(dados) || media <= 0) return null;
+    const x = media / baseDaFaixa(h, nivel, campo), longe = f => Math.abs(Math.log(x / f.x));
+    const igual = faixasDe(h, nivel, campo).findIndex(f => f.dados === String(dados).replace(/\s+/g, "").toLowerCase());
+    const i = igual >= 0 ? igual : FAIXAS.reduce((m, f, k) => longe(f) < longe(FAIXAS[m]) ? k : m, 0);
+    return { i, nome: FAIXAS[i][campo], fora: igual >= 0 ? 0 : x < FAIXAS[0].x * 0.75 ? -1 : x > FAIXAS[FAIXAS.length - 1].x * 1.2 ? 1 : 0 };
+}
+// Que parte da vida de alguém comum do mesmo level esses dados valem, em média
+function parteDaVida(dados, nivel) { return FR.mediaDados(dados) / vidaComum(nivel); }
 function rodadasDe(h) { return h.duracao === "Cena" ? 0 : h.duracao === "X rodadas" ? FR.clamp(num(h.duracaoValor, 1), 1, 99) : 1; }
 function habilidadesValidas(est) { return est.habilidades.map((h, i) => ({ h, i })).filter(x => String(x.h.nome || "").trim()); }
 
@@ -602,7 +642,7 @@ function normalizar(d, ids) {
 }
 
 raiz.FRCombate = {
-    MAO_TOTAL, VARIOS, EFEITOS, info, arrumarHabilidade, efeitosDe, listaEfeitos, custoDe, energiaAutomatica, forcaDe, temEfeito, periciaDe, resisteCom, PERICIAS_ATAQUE, passagem, dispensar, novo, item, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
+    MAO_TOTAL, VARIOS, EFEITOS, info, arrumarHabilidade, efeitosDe, listaEfeitos, custoDe, energiaAutomatica, forcaDe, FAIXAS, faixasDe, faixaDe, parteDaVida, temEfeito, periciaDe, resisteCom, PERICIAS_ATAQUE, passagem, dispensar, novo, item, somaCond, tipoHabilidade, habilidadesValidas, maoDe, porCondicao,
     chamarIniciativa, girarIniciativa, avancarFase, escolherCarta, entrar, sair, encerrar, passar, ordenar, agir, respostas, responder, vista, normalizar
 };
 if (typeof module !== "undefined" && module.exports) module.exports = raiz.FRCombate;

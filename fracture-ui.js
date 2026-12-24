@@ -131,7 +131,7 @@ function efeitosHtml(h, at) {
     const escapar = v => String(v || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const op = (lista, sel) => lista.map(([v, n]) => `<option value="${v}"${v === sel ? " selected" : ""}>${n}</option>`).join("");
     const linha = (id, abre, html) => `<div class="ef-linha" data-cor="${id}" data-ef-linha="${id}"${abre ? "" : " hidden"}>${html}</div>`;
-    const numero = (id, rot, ph) => linha(id, h[id], `<div class="field"><label>${rot}</label><input ${at(id)} data-ef-dados placeholder="${ph}" value="${escapar(h[id])}"></div><small data-ef-media></small>`);
+    const numero = (id, rot, ph) => linha(id, h[id], `<div class="field"><label>${rot}</label><input ${at(id)} data-ef-dados placeholder="${ph}" value="${escapar(h[id])}"></div><small data-ef-media></small><div class="ef-faixas" data-ef-faixas="${id}"></div>`);
     // vários de uma vez: cada efeito é um botão, e os que têm número abrem o campo ao lado
     const efeitos = (id, rot, bom, nota) => {
         const lista = h[id + "s"] || [], tem = x => lista.find(k => k.id === x);
@@ -148,6 +148,11 @@ function efeitosHtml(h, at) {
         <div class="ef-linha" data-cor="tempo"><div class="field"><label>Perícia do teste (opcional)</label><select ${at("pericia")} data-ef-pericia>${op([["", "Nenhuma: usa o seu ataque"]].concat(FR.PERICIAS.map(p => [p.chave, p.nome])), h.pericia)}</select></div><small data-ef-teste>${testeTexto(h.pericia)}</small></div>
         <p class="ef-custo" data-ef-custo></p></div>`;
 }
+// Dano e cura da versão aprimorada, com as mesmas forças prontas. Vazio = igual à normal.
+function efeitosNgcHtml(g, at) {
+    const escapar = v => String(v || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    return [["dano", "Dano"], ["cura", "Cura"]].map(([id, rot]) => `<div class="ngc-linha" data-cor="${id}" data-ngc-linha="${id}"><div class="field"><label>${rot}</label><input ${at(id)} placeholder="igual à normal" value="${escapar(g[id])}"></div><div class="ef-faixas" data-ef-faixas="${id}" hidden></div></div>`).join("");
+}
 function testeTexto(chave) {
     if (!chave) return "Só rola quando o alvo é um inimigo, contra a defesa dele.";
     return FRCombate.PERICIAS_ATAQUE.indexOf(chave) >= 0 ? "Rola contra a defesa do inimigo." : `O inimigo resiste com ${FRCombate.resisteCom(chave).nome}. Em você ou em um aliado, o teste é aberto e o mestre diz o que acontece.`;
@@ -159,17 +164,53 @@ function efeitosCusto(cartao, h, est) {
     campo(cartao.querySelector("[data-energia]"), custo, auto);
     const g = h.ngc, apr = g ? C.custoDe(h, lv, true) : 0;
     if (g) campo(cartao.querySelector("[data-energia-ngc]"), apr, !!(FR.lerDados(g.dano) || FR.lerDados(g.cura)));
+    ["dano", "cura"].forEach(x => {
+        const linha = cartao.querySelector(`[data-ef-linha="${x}"]`);
+        if (!linha.hidden) mostrarFaixas(linha, h, x, lv, max, false);
+        linha.querySelector("[data-ef-media]").textContent = linha.hidden ? "" : lerFaixa(h, x, lv, h[x]);
+        const melhor = cartao.querySelector(`[data-ngc-linha="${x}"]`);
+        if (!melhor) return;
+        const usa = !!(h[x] || g[x]);
+        melhor.querySelector("[data-ef-faixas]").hidden = !usa;
+        if (usa) mostrarFaixas(melhor, h, x, lv, max, true);
+    });
     const forca = Math.round(C.forcaDe(h, lv, false) * 10) / 10;
     txt.innerHTML = auto ? `Gasta <b>${custo}</b> de energia, calculado sozinho. A força dela é de ${String(forca).replace(".", ",")} ${forca >= 2 ? "ataques comuns" : "ataque comum"} do level ${lv}.${g ? ` A aprimorada gasta <b>${apr}</b>.` : ""}${Math.max(custo, apr) > max ? ` Passa da sua energia máxima, que é ${max}.` : ""}` : "Sem dano, cura, buff ou debuff, você escreve o gasto de energia.";
     txt.classList.toggle("passou", Math.max(custo, apr) > max);
     return custo;
 }
-function efeitosMedia(no) {
-    no.querySelectorAll("[data-ef-dados]").forEach(x => {
-        const l = FR.lerDados(x.value), s = x.closest("[data-ef-linha]").querySelector("[data-ef-media]");
-        s.textContent = l ? `Em média ${Math.round(FR.mediaDados(x.value))}.` : x.value.trim() ? "Escreva como 2d8+3." : "";
+// Botões com dano ou cura prontos para o level. Mudam junto com o level, os alvos e a execução.
+function mostrarFaixas(linha, h, campo, lv, max, apr) {
+    const caixa = linha.querySelector("[data-ef-faixas]"), valor = apr ? h.ngc[campo] : h[campo], atual = FRCombate.faixaDe(h, lv, campo, valor);
+    if (!caixa.children.length) caixa.innerHTML = Array.from({ length: FRCombate.FAIXAS.length }, (_, i) => `<button type="button" class="ef-faixa" style="--f:${i * 4 + 4}%"><b></b><span></span><small></small></button>`).join("");
+    FRCombate.faixasDe(h, lv, campo, apr).forEach((f, i) => {
+        const b = caixa.children[i], [nome, dados, custo] = b.children, caro = f.custo > max;
+        nome.textContent = f.nome;
+        dados.textContent = f.dados;
+        custo.textContent = `${f.custo} de energia`;
+        b.dataset.dados = f.dados;
+        b.setAttribute("aria-pressed", String(!!atual && !atual.fora && atual.i === i));
+        b.classList.toggle("caro", caro);
+        b.title = caro ? `Passa da energia máxima, que é ${max}` : `Em média ${Math.round(FR.mediaDados(f.dados))}`;
     });
 }
+// Traduz o valor escrito: a média, a faixa e o que isso representa contra alguém do mesmo level
+function lerFaixa(h, campo, lv, valor) {
+    if (!String(valor || "").trim()) return "Escolha uma força pronta ou escreva o seu valor.";
+    const f = FRCombate.faixaDe(h, lv, campo, valor);
+    if (!f) return "Escreva como 2d8+3.";
+    const parte = FRCombate.parteDaVida(valor, lv), acertos = Math.ceil(1 / parte), varios = h.alvos === FRCombate.VARIOS ? " em cada alvo" : "";
+    const faixa = f.fora > 0 ? `Passa de ${f.nome}: é demais para o level ${lv}.` : f.fora < 0 ? `Fica abaixo de ${f.nome}: quase não faz diferença no level ${lv}.` : `Equivale a ${f.nome} no level ${lv}.`;
+    const pratica = campo === "cura" ? `Devolve uns ${Math.min(100, Math.round(parte * 100))}% da vida de alguém do mesmo level.` : acertos === 1 ? "Um acerto derruba alguém do mesmo level." : `Uns ${acertos} acertos derrubam alguém do mesmo level.`;
+    return `Em média ${Math.round(FR.mediaDados(valor))}${varios}. ${faixa} ${pratica}`;
+}
+document.addEventListener("click", e => {
+    const b = e.target.closest(".ef-faixa");
+    if (!b) return;
+    const campo = b.closest("[data-ef-linha], [data-ngc-linha]").querySelector("input");
+    campo.value = b.dataset.dados;
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+});
 // Junta os botões marcados no campo escondido, que é o que a ficha lê
 function guardarEfeitos(linha) {
     const json = linha.querySelector("[data-ef-json]");
@@ -194,20 +235,18 @@ document.addEventListener("click", e => {
     const json = linha.querySelector("[data-ef-json]");
     if (json) {
         if (!liga) { linha.querySelectorAll("[data-ef-item]").forEach(x => x.setAttribute("aria-pressed", "false")); linha.querySelectorAll("[data-ef-num]").forEach(x => { x.hidden = true; }); guardarEfeitos(linha); }
-    } else if (liga) campo.focus();
-    else if (campo.value) { campo.value = ""; campo.dispatchEvent(new Event("input", { bubbles: true })); }
+    } else { campo.value = ""; campo.dispatchEvent(new Event("input", { bubbles: true })); }
     const dura = ef.querySelector('[data-ef-linha="duracao"]');
     dura.hidden = !(["buff", "debuff"].some(x => ef.querySelector(`[data-ef="${x}"]`).getAttribute("aria-pressed") === "true") || dura.querySelector("select").value);
 });
 document.addEventListener("input", e => {
     const t = e.target, ef = t.closest && t.closest(".ef");
     if (!ef) return;
-    if (t.dataset.efDados !== undefined) efeitosMedia(ef);
     if (t.dataset.efTempo !== undefined) ef.querySelector("[data-ef-rodadas]").hidden = t.value !== "X rodadas";
     if (t.dataset.efNum !== undefined) guardarEfeitos(t.closest("[data-ef-linha]"));
     if (t.dataset.efPericia !== undefined) ef.querySelector("[data-ef-teste]").textContent = testeTexto(t.value);
 });
 
-window.FRUI = { criarFundo, tombarDado, mostrarRolagem, fecharDado, avisar, radar, regras, efeitosHtml, efeitosMedia, efeitosCusto };
+window.FRUI = { criarFundo, tombarDado, mostrarRolagem, fecharDado, avisar, radar, regras, efeitosHtml, efeitosNgcHtml, efeitosCusto };
 criarFundo();
 })();

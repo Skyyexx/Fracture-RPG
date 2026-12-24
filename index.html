@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="fracture.css?v=8">
+<link rel="stylesheet" href="fracture.css?v=9">
 </head>
 <body class="ficha">
 
@@ -282,10 +282,10 @@
 </div>
 </div>
 
-<script src="fracture-regras.js?v=8"></script>
-<script src="fracture-ui.js?v=8"></script>
-<script src="fracture-combate.js?v=8"></script>
-<script src="fracture-mesa.js?v=8"></script>
+<script src="fracture-regras.js?v=9"></script>
+<script src="fracture-ui.js?v=9"></script>
+<script src="fracture-combate.js?v=9"></script>
+<script src="fracture-mesa.js?v=9"></script>
 <script>
 let pronto = false;
 let saveTimeout = null;
@@ -566,10 +566,9 @@ function adicionarNgc(container, dados) {
             <textarea class="ngc-descricao" rows="2" placeholder="O que muda nesta versão" aria-label="O que muda nesta versão">${escapeHtml(dados.descricao || "")}</textarea>
             <div class="row" style="align-items: flex-end;">
                 <div class="field"><label>Gasto de energia</label><input class="ngc-energia" data-energia-ngc inputmode="numeric" value="${escapeHtml(dados.energia || "")}"></div>
-                <div class="field"><label>Dano</label><input class="ngc-dano" placeholder="igual à normal" value="${escapeHtml(dados.dano || "")}"></div>
-                <div class="field"><label>Cura</label><input class="ngc-cura" placeholder="igual à normal" value="${escapeHtml(dados.cura || "")}"></div>
                 <button type="button" class="botao-ngc ngc-usar">Usar aprimorada</button>
             </div>
+            ${FRUI.efeitosNgcHtml(dados, campo => `class="ngc-${campo}"`)}
         </div>`;
     container.querySelector(".ngc-remover").addEventListener("click", () => { adicionarBotaoNgc(container); container.closest(".habilidade-card").resumir(); agendarSalvamento(); });
     container.querySelector(".ngc-usar").addEventListener("click", () => {
@@ -617,7 +616,6 @@ function criarHabilidadeCard(dados) {
     if (dados.ngc) adicionarNgc(q(".ngc-container"), dados.ngc); else adicionarBotaoNgc(q(".ngc-container"));
     card.resumir = resumir;
     resumir();
-    FRUI.efeitosMedia(card);
     $("habilidadesLista").appendChild(card);
     return card;
 }
