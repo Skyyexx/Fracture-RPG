@@ -76,7 +76,7 @@ function formacao(n, larg, alt, maxima) {
 }
 
 /* ctx: { mestre, meu() -> id da minha carta (ficha), estado(id) -> ficha de quem age, foto(id) -> url,
-          pedir(p) -> manda { tipo, de, ... }; só no mestre: abrir(id) -> abre a ficha, adicionar(), tirar(id), podeTirar(id) } */
+          pedir(p) -> manda { tipo, de, ... }; só no mestre: abrir(id) -> abre a ficha, adicionar(esquerda), tirar(id), podeTirar(id), mudarLado(id) } */
 function criar(el, ctx) {
     let v = null, ultima = "", vistos = null, pct = {}, turnoVisto = "", esperando = 0, tempoEspera = null;
     const ui = { alvo: "", ator: "", aba: "ataque", modo: "", mod: 0, multi: null, extras: [] };
@@ -156,7 +156,7 @@ function criar(el, ctx) {
             nos.set(k.id, no);
         }
         const vez = v.atual === k.id;
-        const cls = ["mj-carta", k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado", vez ? "vez" : "", k.caido ? "caido" : "", k.morto ? "morto" : "", k.fora ? "fora" : "", no.classList.contains("golpe") ? "golpe" : "", no.classList.contains("ini-rola") ? "ini-rola" : ""].filter(Boolean).join(" ");
+        const cls = ["mj-carta", k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado", vez ? "vez" : "", k.caido ? "caido" : "", k.morto ? "morto" : "", k.fora ? "fora" : "", no.classList.contains("golpe") ? "golpe" : "", no.classList.contains("ini-rola") ? "ini-rola" : "", no.classList.contains("arrastando") ? "arrastando" : ""].filter(Boolean).join(" ");
         if (no.className !== cls) no.className = cls;
         no.style.setProperty("--cor", k.cor || "");
         if (!k.cor) no.style.removeProperty("--cor");
@@ -250,12 +250,12 @@ function criar(el, ctx) {
     /* ---------- desenho ---------- */
 
     function montar() {
-        const mais = ctx.mestre ? `<button type="button" class="mj-mais" data-mj="mais" title="Colocar uma carta na mesa">+ Carta</button>` : "";
-        el.innerHTML = `<div class="mj"><div class="mj-topo"><div data-p="heroi"></div><div class="mj-situacao" data-p="situacao"></div><div class="mj-botoes" data-p="botoes"></div></div>
+        const mais = lado => ctx.mestre ? `<button type="button" class="mj-mais" data-mj="mais" data-lado="${lado}" title="Colocar uma carta deste lado">+ Carta</button>` : "";
+        el.innerHTML = `<div class="mj${ctx.mestre ? " mestre-mesa" : ""}"><div class="mj-topo"><div data-p="heroi"></div><div class="mj-situacao" data-p="situacao"></div><div class="mj-botoes" data-p="botoes"></div></div>
             <div data-p="ordem"></div><div data-p="respostas"></div>
             <div class="mj-mesa" data-p="mesa"><svg class="mj-fenda" viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true"><path class="halo" d="M22,0 L15,14 L25,30 L14,47 L24,62 L16,80 L21,100"/><path d="M22,0 L15,14 L25,30 L14,47 L24,62 L16,80 L21,100"/></svg>
-                <section class="mj-lado"><h3>Jogadores${mais}</h3><div class="mj-cartas" data-p="jog"></div></section>
-                <section class="mj-lado"><h3>${mais}NPCs e inimigos</h3><div class="mj-cartas" data-p="npc"></div></section>
+                <section class="mj-lado"><h3>Jogadores e aliados${mais("esq")}</h3><div class="mj-cartas" data-p="jog"></div></section>
+                <section class="mj-lado"><h3>${mais("dir")}NPCs e inimigos</h3><div class="mj-cartas" data-p="npc"></div></section>
                 <div class="mj-centro" data-p="centro" aria-live="polite"></div></div>
             <div data-p="mao"></div><div data-p="registro"></div></div>`;
         el.querySelectorAll("[data-p]").forEach(x => { partes[x.dataset.p] = x; });
@@ -278,8 +278,8 @@ function criar(el, ctx) {
         trocar(partes.botoes, `${minhaVez && eu.acoes ? `<button type="button" data-mj="passar"${esperando ? " disabled" : ""}>Passar a vez</button>` : ""}<button type="button" class="neutro btn-mini" data-mj="cheia">${document.body.classList.contains("mesa-cheia") ? "Sair da tela cheia" : "Tela cheia"}</button>`);
         trocar(partes.ordem, turnos() ? `<ol class="mj-ordem">${v.cartas.map(k => `<li class="${k.lado === "jogador" ? "jogador" : k.inimigo ? "inimigo" : "aliado"}${k.id === v.atual ? " vez" : ""}${k.caido ? " caido" : ""}${k.morto ? " morto" : ""}">${esc(k.nome)}</li>`).join("")}</ol>` : "");
         trocar(partes.respostas, respostasHtml());
-        ladoDesenhar(partes.jog, v.cartas.filter(k => k.lado === "jogador"), "Ninguém conectado ainda.");
-        ladoDesenhar(partes.npc, v.cartas.filter(k => k.lado !== "jogador"), "Ninguém deste lado por enquanto.");
+        ladoDesenhar(partes.jog, v.cartas.filter(k => k.esquerda), "Ninguém conectado ainda.");
+        ladoDesenhar(partes.npc, v.cartas.filter(k => !k.esquerda), "Ninguém deste lado por enquanto.");
         [...nos.keys()].forEach(id => { if (!carta(id)) nos.delete(id); });
         trocar(partes.mao, maoHtml());
         trocar(partes.registro, v.eventos.length ? `<ul class="mj-registro">${v.eventos.slice(0, 6).map(e => `<li class="${e.critico ? "critico" : e.desastre ? "desastre" : ""}">${e.total !== undefined ? `<b>${e.total}</b>` : ""}<span>${esc(e.texto)}</span></li>`).join("")}</ul>` : "");
@@ -431,7 +431,7 @@ function criar(el, ctx) {
         }
         folha.innerHTML = `<div class="mj-folha" role="dialog" aria-modal="true" aria-label="Ação em ${esc(alvo.nome)}">
             <div class="mj-folha-topo"><div class="mj-foto">${fotoHtml(alvo)}</div><div><small>${si ? "Em si" : "Alvo"}</small><strong>${esc(alvo.nome)}</strong><span class="mj-barra vida"><i style="transform:scaleX(${alvo.vidaPct / 100})"></i></span>${aviso ? `<span class="mj-aviso">${aviso}</span>` : ""}</div><button type="button" class="botao-remover" data-mj="fechar" aria-label="Fechar">×</button></div>
-            ${ctx.mestre ? `<div class="mj-quem">${preparando ? "" : `<div class="field"><label>Quem age</label><select data-mj-campo="ator">${v.cartas.filter(k => !k.caido || k.id === ator.id).map(k => `<option value="${esc(k.id)}"${k.id === ator.id ? " selected" : ""}>${esc(k.nome)}</option>`).join("")}</select></div>`}<button type="button" class="btn-mini neutro" data-mj="ficha">Abrir ficha</button>${ctx.podeTirar(alvo.id) ? `<button type="button" class="btn-mini mj-tirar" data-mj="tirar">Tirar da mesa</button>` : ""}</div>` : ""}
+            ${ctx.mestre ? `<div class="mj-quem">${preparando ? "" : `<div class="field"><label>Quem age</label><select data-mj-campo="ator">${v.cartas.filter(k => !k.caido || k.id === ator.id).map(k => `<option value="${esc(k.id)}"${k.id === ator.id ? " selected" : ""}>${esc(k.nome)}</option>`).join("")}</select></div>`}<button type="button" class="btn-mini neutro" data-mj="ficha">Abrir ficha</button><button type="button" class="btn-mini neutro" data-mj="lado">Mudar de lado</button>${ctx.podeTirar(alvo.id) ? `<button type="button" class="btn-mini mj-tirar" data-mj="tirar">Tirar da mesa</button>` : ""}</div>` : ""}
             ${ui.multi || preparando ? "" : `<div class="mj-abas">${aba("ataque", "Atacar")}${aba("hab", "Habilidades")}${aba("pericia", "Perícias")}</div>`}
             <div class="mj-folha-corpo">${corpo}</div>
             ${preparando ? "" : `<div class="mj-rolagem">${modo("", "Normal")}${modo("vantagem", "Vantagem")}${modo("desvantagem", "Desvantagem")}<label>Bônus <input type="number" data-mj-campo="mod" value="${ui.mod}" min="-20" max="20"></label></div>`}</div>`;
@@ -527,7 +527,8 @@ function criar(el, ctx) {
         else if (d.mj === "modo") { ui.modo = d.m; desenharFolha(); }
         else if (d.mj === "ficha") { const id = ui.alvo; fecharFolha(); ctx.abrir(id); }
         else if (d.mj === "tirar") { const id = ui.alvo; fecharFolha(); ctx.tirar(id); }
-        else if (d.mj === "mais") ctx.adicionar();
+        else if (d.mj === "lado") { const id = ui.alvo; fecharFolha(); ctx.mudarLado(id); }
+        else if (d.mj === "mais") ctx.adicionar(d.lado === "esq");
         else if (d.mj === "atacar") agir({ acao: "ataque" });
         else if (d.mj === "per") agir({ acao: "pericia", pericia: d.p });
         else if (d.mj === "hab") {
@@ -547,6 +548,57 @@ function criar(el, ctx) {
         else if (d.mj === "cheia") { document.body.classList.toggle("mesa-cheia"); desenhar(); }
     }
     el.addEventListener("click", clique);
+
+    // O mestre arrasta a carta: solta do outro lado, ela fica lá; solta no mesmo lado, ela volta para o lugar
+    let arrasto = null, arrastouEm = 0;
+    const centroDe = no => { const r = no.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    function ladoDoPonteiro(x) { const r = partes.mesa.getBoundingClientRect(); return x < r.left + r.width / 2; }
+    function marcarLado(esquerda) {
+        partes.jog.parentNode.classList.toggle("recebe", esquerda === true);
+        partes.npc.parentNode.classList.toggle("recebe", esquerda === false);
+    }
+    function soltarCarta(valeu) {
+        const a = arrasto, k = a && carta(a.no.dataset.id);
+        arrasto = null;
+        if (!a || !a.mexeu) return;
+        arrastouEm = Date.now();
+        marcarLado(null);
+        const antes = centroDe(a.no);
+        a.no.classList.remove("arrastando");
+        a.no.style.translate = "";
+        if (!k) return;
+        if (valeu && ladoDoPonteiro(a.x) !== k.esquerda) ctx.mudarLado(k.id);
+        if (parado()) return;
+        // sai de onde foi solta e desliza até o lugar dela
+        a.no.style.transition = "none";
+        const agora = centroDe(a.no);
+        a.no.style.transition = "";
+        a.no.animate([{ translate: `${antes.x - agora.x}px ${antes.y - agora.y}px`, zIndex: 20 }, { translate: "0px 0px", zIndex: 20 }], { duration: 320, easing: "cubic-bezier(0.2, 0.9, 0.3, 1.15)" });
+    }
+    if (ctx.mestre) {
+        el.addEventListener("pointerdown", e => {
+            const no = e.target.closest(".mj-carta");
+            if (!no || e.button || arrasto) return;
+            arrasto = { no, dedo: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, mexeu: false };
+        });
+        window.addEventListener("pointermove", e => {
+            const a = arrasto;
+            if (!a || e.pointerId !== a.dedo) return;
+            const dx = e.clientX - a.x0, dy = e.clientY - a.y0;
+            if (!a.mexeu) {
+                if (Math.hypot(dx, dy) < 8) return;
+                a.mexeu = true;
+                a.no.classList.add("arrastando");
+            }
+            a.x = e.clientX;
+            a.no.style.translate = `${dx}px ${dy}px`;
+            marcarLado(ladoDoPonteiro(a.x));
+        });
+        window.addEventListener("pointerup", e => { if (arrasto && e.pointerId === arrasto.dedo) soltarCarta(true); });
+        window.addEventListener("pointercancel", e => { if (arrasto && e.pointerId === arrasto.dedo) soltarCarta(false); });
+        // o clique que vem junto com o soltar não abre a carta
+        el.addEventListener("click", e => { if (Date.now() - arrastouEm < 80) { e.stopPropagation(); e.preventDefault(); } }, true);
+    }
     document.addEventListener("keydown", e => {
         if (e.key !== "Escape") return;
         if (folha) fecharFolha();

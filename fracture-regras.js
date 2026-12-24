@@ -282,7 +282,7 @@ ${tabela(["Atributo", "Para que serve"], ATRIBUTOS.map(a => [NOMES_ATRIBUTOS[a],
 <li><b>Fim do combate:</b> todo jogador que participou recupera a vida, a energia e o ímpeto inteiros, na hora. Quem foi nocauteado também. Quem morreu, não.</li></ul></section>` },
 { id: "mesa", nome: "A mesa de cartas", html: `
 <section><h3>Como a mesa funciona</h3>
-<p>Quando você conecta com o código, a mesa aparece na aba <b>Mesa</b>. Jogadores ficam à esquerda, NPCs e inimigos à direita, e cada um é uma carta com foto, nome e vida.</p>
+<p>Quando você conecta com o código, a mesa aparece na aba <b>Mesa</b>. Jogadores e aliados ficam à esquerda, NPCs e inimigos à direita, e cada um é uma carta com foto, nome e vida.</p>
 <ul><li>De você e dos aliados dá para ver os números. Dos inimigos, só a <b>barra de vida</b>.</li>
 <li>Quem resolve tudo é o painel do mestre, então ele precisa estar aberto.</li>
 <li>Fora do combate, clique em alguém para testar uma perícia ou usar uma habilidade que ajuda. Para atacar, só depois da iniciativa.</li></ul></section>
@@ -369,8 +369,9 @@ ${tabela(["Condição", "Efeito"], CONDICOES.map(c => [c.nome, c.efeito]))}
 <li>Cada jogador monta a mão de 4 cartas. Se alguém sumir, use <b>Começar sem esperar</b>.</li>
 <li>Na vez de um NPC, clique no alvo e escolha a ação. NPCs podem usar todas as habilidades deles.</li>
 <li>Depois da ação, o turno passa sozinho. Para segurar, desligue <b>Passar sozinho</b>. Termine com <b>Encerrar combate</b>: os jogadores recuperam tudo sozinhos, menos quem morreu, e os NPCs ficam como estavam. Para trazer alguém de volta, mude a vida na ficha.</li>
-<li><b>Chamar alguém no meio:</b> clique em <b>+ Carta</b> na mesa e escolha uma ficha pronta ou crie capangas na hora a partir de um modelo. Quem entra gira a iniciativa e já cai no lugar certo da ordem.</li>
-<li><b>Tirar alguém:</b> clique na carta e depois em <b>Tirar da mesa</b>. A ficha continua guardada.</li></ol></section>
+<li><b>Chamar alguém no meio:</b> clique em <b>+ Carta</b> no lado da mesa em que você quer a carta e escolha uma ficha pronta ou crie capangas na hora a partir de um modelo. Quem entra gira a iniciativa e já cai no lugar certo da ordem.</li>
+<li><b>Tirar alguém:</b> clique na carta e depois em <b>Tirar da mesa</b>. A ficha continua guardada.</li>
+<li><b>Mudar de lado:</b> arraste a carta até o outro lado e solte. Se soltar no mesmo lado, ela volta para o lugar. Também dá para clicar nela e usar <b>Mudar de lado</b>. O lado é só o lugar da carta. Quem é inimigo ou aliado depende do tipo da ficha.</li></ol></section>
 <section><h3>Ajustes na mão</h3>
 <ul><li>Embaixo da mesa dá para mudar vida, iniciativa e condições de qualquer um, e colocar ou tirar gente no meio do combate.</li>
 <li>Se um jogador cair da conexão, escolha a carta dele em <b>Quem age</b> e jogue por ele.</li>

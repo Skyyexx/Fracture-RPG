@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="fracture.css?v=6">
+<link rel="stylesheet" href="fracture.css?v=7">
 </head>
 <body class="mestre">
 
@@ -134,11 +134,11 @@
 </div>
 </div>
 
-<script src="fracture-regras.js?v=6"></script>
-<script src="fracture-modelos.js?v=6"></script>
-<script src="fracture-ui.js?v=6"></script>
-<script src="fracture-combate.js?v=6"></script>
-<script src="fracture-mesa.js?v=6"></script>
+<script src="fracture-regras.js?v=7"></script>
+<script src="fracture-modelos.js?v=7"></script>
+<script src="fracture-ui.js?v=7"></script>
+<script src="fracture-combate.js?v=7"></script>
+<script src="fracture-mesa.js?v=7"></script>
 <script>
 const STORAGE_KEY = "painel-mestre-fracture";
 
@@ -171,7 +171,7 @@ const ABAS = ["mesa", "combate", "modelos", "encontro", "ranqueador", "regras", 
 
 // Categorias da hierarquia, da base para o topo
 const DEGRAUS = Object.entries(FRModelos.CATEGORIAS).map(([id, c]) => ({ id, nome: c.nome, patamar: c.patamar })).reverse();
-let dados = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: true, ranqueador: ranqVazio(), balanco: balPadrao(), combate: FRCombate.novo(), cena: [], pedidos: {}, autoTurno: true, modelos: [] };
+let dados = { lados: {}, versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: true, ranqueador: ranqVazio(), balanco: balPadrao(), combate: FRCombate.novo(), cena: [], pedidos: {}, autoTurno: true, modelos: [] };
 let pronto = false;
 let saveTimeout = null;
 let pendente = null;
@@ -230,7 +230,7 @@ function completarEstado(est) {
 }
 
 function normalizar(d) {
-    const out = { versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: !(d && d.semGrupoAberto === false), ranqueador: ranqNormalizar(d && d.ranqueador), balanco: balNormalizar(d && d.balanco), combate: FRCombate.novo(), cena: [], pedidos: {}, autoTurno: true, modelos: [] };
+    const out = { lados: {}, versao: FR.VERSAO, grupos: [], fichas: [], semGrupoAberto: !(d && d.semGrupoAberto === false), ranqueador: ranqNormalizar(d && d.ranqueador), balanco: balNormalizar(d && d.balanco), combate: FRCombate.novo(), cena: [], pedidos: {}, autoTurno: true, modelos: [] };
     if (!d || typeof d !== "object") return out;
     (Array.isArray(d.grupos) ? d.grupos : []).forEach(g => {
         if (g && typeof g === "object") out.grupos.push({ id: String(g.id || uid()), nome: String(g.nome || "Grupo"), aberto: g.aberto !== false });
@@ -259,6 +259,8 @@ function normalizar(d) {
     const ids = new Set(out.fichas.map(f => f.id));
     out.combate = FRCombate.normalizar(d.combate, ids);
     out.cena = (Array.isArray(d.cena) ? d.cena : []).filter(id => ids.has(id));
+    // lado da mesa escolhido pelo mestre (quem não está aqui fica no lado padrão do tipo)
+    Object.entries(d.lados && typeof d.lados === "object" ? d.lados : {}).forEach(([id, l]) => { if (ids.has(id) && (l === "esq" || l === "dir")) out.lados[id] = l; });
     out.autoTurno = d.autoTurno !== false;
     if (d.pedidos && typeof d.pedidos === "object") Object.entries(d.pedidos).forEach(([k, p]) => { if (p && p.id) out.pedidos[k] = { id: txt(p.id), erro: txt(p.erro) }; });
     return out;
@@ -1187,6 +1189,9 @@ let mesaLida = false;
 function estaOnline(f) { const p = f && f.nuvemId && mesaAtual ? presencas[f.nuvemId] : null; return !!p && p.valor > 0 && Date.now() - p.visto < PRESENCA_MS * 2.5; }
 function contarOnline() { const n = dados.fichas.filter(estaOnline).length; nuvemStatus(`mesa conectada, ${n} ${n === 1 ? "jogador" : "jogadores"} online`, true); }
 
+// Jogador e aliado começam à esquerda, inimigo à direita. O + Carta e o botão da carta mudam isso.
+function naEsquerda(f) { const l = dados.lados[f.id]; return l ? l === "esq" : f.tipo !== "inimigo"; }
+
 // O que o motor precisa saber de cada ficha
 const mundo = {
     get auto() { return dados.autoTurno; },
@@ -1195,7 +1200,7 @@ const mundo = {
         if (!f) return null;
         const r = resumo(f);
         return {
-            id, nome: r.nome, sub: `Level ${r.nivel}`, lado: f.tipo === "jogador" ? "jogador" : "npc", inimigo: f.tipo === "inimigo", online: estaOnline(f), dono: f.nuvemId, estado: f.estado,
+            id, nome: r.nome, sub: `Level ${r.nivel}`, lado: f.tipo === "jogador" ? "jogador" : "npc", esquerda: naEsquerda(f), inimigo: f.tipo === "inimigo", online: estaOnline(f), dono: f.nuvemId, estado: f.estado,
             vida: r.vidaAtual, vidaMax: r.vidaMax, energia: r.energiaAtual, energiaMax: r.energiaMax, impeto: Math.max(0, r.cb.impetoMax - num(f.estado.campos.impetoGasto, 0)), foto: !!r.foto, cor: txt(f.estado.campos.cor)
         };
     },
@@ -1272,14 +1277,14 @@ function salvarCombate() {
     if (!pronto) return;
     const rec = {};
     idsNaMesa().forEach(id => { const c = achar(id).estado.campos; rec[id] = [c.vidaAtual, c.energiaAtual, c.impetoGasto]; });
-    armazenamento.set(COMBATE_KEY, JSON.stringify({ em: Date.now(), combate: dados.combate, cena: dados.cena, pedidos: dados.pedidos, autoTurno: dados.autoTurno, rec })).catch(err => console.error("Erro ao salvar o combate:", err));
+    armazenamento.set(COMBATE_KEY, JSON.stringify({ em: Date.now(), combate: dados.combate, cena: dados.cena, lados: dados.lados, pedidos: dados.pedidos, autoTurno: dados.autoTurno, rec })).catch(err => console.error("Erro ao salvar o combate:", err));
 }
 async function recuperarCombate(salvoEm) {
     try {
         const c = JSON.parse(await armazenamento.get(COMBATE_KEY) || "null");
         if (!c || !(c.em > num(salvoEm, 0))) return;
-        const n = normalizar(Object.assign({}, dados, { combate: c.combate, cena: c.cena, pedidos: c.pedidos, autoTurno: c.autoTurno }));
-        dados.combate = n.combate; dados.cena = n.cena; dados.pedidos = n.pedidos; dados.autoTurno = n.autoTurno;
+        const n = normalizar(Object.assign({}, dados, { combate: c.combate, cena: c.cena, lados: c.lados, pedidos: c.pedidos, autoTurno: c.autoTurno }));
+        dados.combate = n.combate; dados.cena = n.cena; dados.lados = n.lados; dados.pedidos = n.pedidos; dados.autoTurno = n.autoTurno;
         Object.entries(c.rec || {}).forEach(([id, [v, e, i]]) => { const f = achar(id); if (f) Object.assign(f.estado.campos, { vidaAtual: txt(v), energiaAtual: txt(e), impetoGasto: txt(i) }); });
     } catch (err) { console.error("Erro ao recuperar o combate:", err); }
 }
@@ -1319,7 +1324,8 @@ const mesaTela = FRMesa.criar($("mesaJogo"), {
     estado: id => (achar(id) || {}).estado,
     foto: id => { const f = achar(id); return f ? fotoValida(f.estado.foto) : ""; },
     abrir: id => abrirFicha(id),
-    adicionar: () => abrirConvocar(),
+    adicionar: esquerda => abrirConvocar(esquerda),
+    mudarLado: id => { const f = achar(id); if (!f) return; dados.lados[id] = naEsquerda(f) ? "dir" : "esq"; jogoMudou(); },
     tirar: id => tirarDaMesa(id),
     podeTirar: id => podeTirar(id),
     pedir: p => { const r = executar(p); if (r.erro) msg(r.erro); jogoMudou(); }
@@ -1439,9 +1445,10 @@ function controleHtml() {
 /* ---------- Colocar e tirar cartas da mesa ---------- */
 
 let convocar = null; // janela aberta pelo + Carta
-const convocarUI = { modelo: "nativo", nivel: 0, qtd: 1, tipo: "inimigo", nome: "" };
+const convocarUI = { modelo: "nativo", nivel: 0, qtd: 1, tipo: "inimigo", nome: "", esquerda: false };
 
-function colocarNaMesa(ids) {
+function colocarNaMesa(ids, esquerda) {
+    ids.forEach(id => { dados.lados[id] = esquerda ? "esq" : "dir"; });
     const nomes = ids.map(id => resumo(achar(id)).nome), c = dados.combate;
     ids.forEach(id => { if (c.fase !== "livre") FRCombate.entrar(c, mundo, id); else if (dados.cena.indexOf(id) < 0) dados.cena.push(id); });
     jogoMudou();
@@ -1451,6 +1458,7 @@ function tirarDaMesa(id) {
     const f = achar(id);
     if (dados.combate.fase !== "livre") FRCombate.sair(dados.combate, mundo, id);
     dados.cena = dados.cena.filter(x => x !== id);
+    delete dados.lados[id];
     jogoMudou();
     if (f) msg(`${resumo(f).nome} saiu da mesa. A ficha continua guardada.`);
 }
@@ -1463,7 +1471,7 @@ function convocarHtml() {
     const cats = Object.keys(FRModelos.CATEGORIAS).reverse().map(c => [FRModelos.CATEGORIAS[c].nome, FRModelos.MODELOS.filter(m => m.cat === c).map(m => [m.id, m.nome])]);
     if (dados.modelos.length) cats.unshift(["Meus modelos", dados.modelos.map(m => ["p-" + m.id, m.estado.campos.nome || "Sem nome"])]);
     return `<div class="mj-folha" role="dialog" aria-modal="true" aria-label="Colocar uma carta na mesa">
-        <div class="box-cabeca" style="margin: 0;"><h2>Colocar na mesa</h2><button type="button" class="botao-remover" data-action="cv-fechar" aria-label="Fechar">×</button></div>
+        <div class="box-cabeca" style="margin: 0;"><h2>Colocar ${u.esquerda ? "à esquerda" : "à direita"}</h2><button type="button" class="botao-remover" data-action="cv-fechar" aria-label="Fechar">×</button></div>
         <div class="mj-folha-corpo">
             <h3>Fichas prontas</h3>
             ${fora.length ? `<div class="mj-extras">${fora.map(f => { const r = resumo(f); return `<button type="button" class="mj-extra ${f.tipo}" data-action="cv-ficha" data-id="${esc(f.id)}">${esc(r.nome)}<small>${TIPOS[f.tipo]}, level ${r.nivel}${r.vidaAtual > 0 ? "" : ", " + FR.estadoVida(r.vidaAtual).toLowerCase()}</small></button>`; }).join("")}</div>` : `<p class="nota" style="margin: 0;">Todas as suas fichas já estão na mesa.</p>`}
@@ -1473,14 +1481,16 @@ function convocarHtml() {
                 <div class="field"><label for="cvNome">Nome (opcional)</label><input id="cvNome" data-cv="nome" maxlength="40" value="${esc(u.nome)}" placeholder="Capanga"></div>
                 <div class="field"><label for="cvNivel">Level (grupo: ${nivelDoGrupo()})</label><input id="cvNivel" type="number" data-cv="nivel" min="1" max="300" value="${u.nivel || nivelPadrao(infoModelo(u.modelo))}"></div>
                 <div class="field"><label for="cvQtd">Quantos</label><input id="cvQtd" type="number" data-cv="qtd" min="1" max="10" value="${u.qtd}"></div>
-                <div class="field"><label for="cvTipo">Lado</label><select id="cvTipo" data-cv="tipo"><option value="inimigo"${u.tipo === "inimigo" ? " selected" : ""}>Inimigo</option><option value="aliado"${u.tipo === "aliado" ? " selected" : ""}>Aliado</option></select></div>
+                <div class="field"><label for="cvTipo">Tipo</label><select id="cvTipo" data-cv="tipo"><option value="inimigo"${u.tipo === "inimigo" ? " selected" : ""}>Inimigo</option><option value="aliado"${u.tipo === "aliado" ? " selected" : ""}>Aliado</option></select></div>
             </div>
             <button type="button" class="cheio" data-action="cv-criar">Criar e colocar na mesa</button>
         </div></div>`;
 }
 function fecharConvocar() { if (convocar) convocar.remove(); convocar = null; }
-function abrirConvocar() {
+function abrirConvocar(esquerda) {
     fecharConvocar();
+    convocarUI.esquerda = !!esquerda;
+    convocarUI.tipo = esquerda ? "aliado" : "inimigo"; // sugestão: dá para trocar na janela
     convocar = document.createElement("div");
     convocar.className = "modal mj-modal";
     convocar.innerHTML = convocarHtml();
@@ -1501,7 +1511,7 @@ function convocarCriar() {
     const ids = criarFichas(m.id, { qtd: u.qtd, nivel: u.nivel || nivelPadrao(m), nome: u.nome.trim(), variar: true, tipo: u.tipo, grupo: null });
     fecharConvocar();
     mudou();
-    colocarNaMesa(ids);
+    colocarNaMesa(ids, u.esquerda);
     u.nome = "";
     u.qtd = 1;
 }
@@ -2153,7 +2163,7 @@ const ACOES = {
     "cb-forcar": () => { FRCombate.avancarFase(dados.combate, mundo, true); jogoMudou(); },
     "cb-sair": (el, id) => tirarDaMesa(id),
     "cv-fechar": () => fecharConvocar(),
-    "cv-ficha": (el, id) => { colocarNaMesa([id]); if (convocar) convocar.innerHTML = convocarHtml(); },
+    "cv-ficha": (el, id) => { colocarNaMesa([id], convocarUI.esquerda); if (convocar) convocar.innerHTML = convocarHtml(); },
     "cv-criar": () => convocarCriar(),
     "cb-auto": () => { dados.autoTurno = !dados.autoTurno; jogoMudou(); },
     "cb-proximo": () => passarTurno(1),
